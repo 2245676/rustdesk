@@ -31,6 +31,7 @@ import '../widgets/peer_floating_keys.dart';
 import '../remote_session_lifecycle.dart';
 import '../session_link.dart';
 import '../widgets/session_link_sheet.dart';
+import '../widgets/precision_pad.dart';
 
 final initText = '1' * 1024;
 
@@ -142,7 +143,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         onExit: _exitStaleSession,
       );
       gFFI.ffiModel.androidRemoteSessionLifecycle = _sessionLifecycle;
-      gFFI.ffiModel.androidSessionLink = SessionLink();
+      gFFI.ffiModel.androidSessionLink = SessionLink()..onProfile = _adaptResolution;
     }
     gFFI.start(
       widget.id,
@@ -206,12 +207,30 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     }
   }
 
+  void _adaptResolution() {
+    final model = gFFI.ffiModel;
+    final link = model.androidSessionLink;
+    if (!mounted || link == null || !model.keyboard || model.viewOnly ||
+        link.frameMs == null) return;
+    final pi = model.pi;
+    final display = pi.tryGetDisplayIfNotAllDisplay(display: pi.currentDisplay);
+    if (display == null) return;
+    final size = link.resolution.update(pi.currentDisplay,
+        (display.width, display.height), link.latencyFps,
+        pi.resolutions.map((r) => (r.width, r.height)));
+    if (size != null) {
+      bind.sessionChangeResolution(sessionId: sessionId, display: pi.currentDisplay,
+          width: size.$1, height: size.$2);
+    }
+  }
+
   @override
   Future<void> dispose() async {
     HardwareKeyboard.instance.removeHandler(_handleLocalKeyEvent);
     WidgetsBinding.instance.removeObserver(this);
     if (identical(gFFI.ffiModel.androidRemoteSessionLifecycle, _sessionLifecycle)) {
       gFFI.ffiModel.androidRemoteSessionLifecycle = null;
+      gFFI.ffiModel.androidSessionLink?.precision.dispose();
       gFFI.ffiModel.androidSessionLink = null;
     }
     // Close the session up-front. `gFFI.close()` below only calls `sessionClose`
@@ -610,10 +629,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                                 child: withKeyHelpTools(
                                     inputModel.isPhysicalMouse.value
                                         ? getBodyForMobile()
-                                        : RawTouchGestureDetectorRegion(
-                                            child: getBodyForMobile(),
-                                            ffi: gFFI,
-                                          )),
+                                        : isAndroid
+                                            ? _androidTouchSurface()
+                                            : RawTouchGestureDetectorRegion(
+                                                child: getBodyForMobile(),
+                                                ffi: gFFI,
+                                              )),
                               );
                             }),
                           ),
@@ -856,6 +877,44 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       if (showCursorPaint) CursorPaint(widget.id),
       if (gFFI.ffiModel.touchMode) FloatingMouse(ffi: gFFI),
     ]);
+  }
+
+  Widget _androidTouchSurface() {
+    final model = gFFI.ffiModel;
+    final link = model.androidSessionLink;
+    final classic = RawTouchGestureDetectorRegion(child: getBodyForMobile(), ffi: gFFI);
+    if (link == null) return classic;
+    return ValueListenableBuilder<bool>(
+      valueListenable: link.precision,
+      builder: (_, enabled, __) {
+        if (!enabled) return classic;
+        return AnimatedBuilder(
+          animation: Listenable.merge([model, model.virtualMouseMode]),
+          builder: (_, __) => Obx(() {
+            if (inputModel.relativeMouseMode.value || model.touchMode ||
+                !model.keyboard || model.viewOnly ||
+                model.isPeerMobile || model.virtualMouseMode.showVirtualMouse) {
+              return classic;
+            }
+            final canvas = gFFI.canvasModel;
+            return PrecisionPad(
+              move: (delta, pos) => gFFI.cursorModel.updatePan(delta, pos, false),
+              left: () => inputModel.tap(MouseButtons.left),
+              right: () => inputModel.tap(MouseButtons.right),
+              drag: (down) => inputModel.sendMouse(down ? 'down' : 'up', MouseButtons.left),
+              scroll: (direction) => inputModel.scroll(direction),
+              zoom: (ratio, focus, delta) {
+                if (canvas.locked) return;
+                canvas.updateScale(ratio, focus);
+                canvas.panX(delta.dx);
+                canvas.panY(delta.dy);
+              },
+              child: classic.child,
+            );
+          }),
+        );
+      },
+    );
   }
 
   Widget getBodyForMobile() {

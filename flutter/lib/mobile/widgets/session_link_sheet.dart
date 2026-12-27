@@ -23,6 +23,45 @@ class _LinkSheet extends StatefulWidget {
 class _LinkSheetState extends State<_LinkSheet> {
   bool _busy = false;
   String? _result;
+  bool? _lowLatency;
+  bool _saving = false;
+  String? _quality;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadMode();
+  }
+
+  Future<void> _loadMode() async {
+    final id = gFFI.sessionId;
+    final quality = await bind.sessionGetImageQuality(sessionId: id);
+    final mode =
+        await bind.sessionGetFlutterOption(sessionId: id, k: 'xn-low-latency');
+    if (mounted) {
+      setState(() {
+        _quality = quality;
+        _lowLatency = mode == 'Y';
+      });
+    }
+  }
+
+  Future<void> _setMode(bool value) async {
+    setState(() => _saving = true);
+    try {
+      await bind.sessionSetFlutterOption(
+          sessionId: gFFI.sessionId, k: 'xn-low-latency', v: value ? 'Y' : '');
+      if (!mounted) return;
+      _lowLatency = value;
+      if (!value) {
+        final link = gFFI.ffiModel.androidSessionLink;
+        link?.resolution.enabled = false;
+        link?.onProfile?.call();
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
 
   Future<void> _probe() async {
     setState(() {
@@ -91,6 +130,11 @@ class _LinkSheetState extends State<_LinkSheet> {
               _line('延迟抖动（最近 20 次以内）', _ms(link.jitter)),
               _line('接收速度', ready ? data.speed ?? '—' : '—'),
               _line(
+                  '目标码率',
+                  ready && data.targetBitrate != null
+                      ? '${data.targetBitrate} kbps'
+                      : '—'),
+              _line(
                   '编码 / 帧率',
                   ready
                       ? '${data.codecFormat ?? '—'} · ${data.fps ?? '—'} FPS'
@@ -101,7 +145,48 @@ class _LinkSheetState extends State<_LinkSheet> {
               _line('登录（含等待确认）', _span(link.loginMs, link.channelMs)),
               _line('登录后等待首帧', _span(link.frameMs, link.loginMs)),
               const Divider(),
-              const Text('均衡模式下，持续高延迟或抖动时会降低帧率上限，网络恢复后自动放宽。'),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('智能画质 · 低延迟'),
+                subtitle: Text(_quality != 'balanced'
+                    ? '请先在显示设置中选择均衡画质，手动设置优先'
+                    : link.latencyFps == null
+                        ? '根据延迟和抖动调整码率与帧率，记住这台设备的选择'
+                        : '自适应中 · 当前网络上限 ${link.latencyFps} FPS'),
+                value: _lowLatency == true,
+                onChanged: _saving ||
+                        _lowLatency == null ||
+                        (_quality != 'balanced' && _lowLatency != true)
+                    ? null
+                    : _setMode,
+              ),
+              if (_lowLatency == true && _quality == 'balanced')
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('弱网自动调整远端分辨率'),
+                  subtitle: const Text('仅本次连接。会改变电脑显示分辨率，网络恢复后还原。'),
+                  value: link.resolution.enabled,
+                  onChanged: model.keyboard && model.pi.resolutions.length > 1
+                      ? (v) => setState(() {
+                            link.resolution.enabled = v;
+                            if (!v) link.onProfile?.call();
+                          })
+                      : null,
+                ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('精细触控板'),
+                subtitle: Text(model.touchMode ||
+                        model.virtualMouseMode.showVirtualMouse ||
+                        model.isPeerMobile ||
+                        gFFI.inputModel.relativeMouseMode.value
+                    ? '仅在普通鼠标模式下控制电脑时生效，请关闭虚拟鼠标和相对模式'
+                    : '本次连接 · 慢移精调，双击后按住拖动，双指轻点右键、捏合缩放，三指滚动'),
+                value: link.precision.value,
+                onChanged: model.keyboard && !model.viewOnly
+                    ? (v) => setState(() => link.precision.value = v)
+                    : null,
+              ),
               TextButton(
                   onPressed: _busy ? null : _probe,
                   child: Text(_busy ? '探测中…' : '探测 ID 服务器 UDP（5 次）')),

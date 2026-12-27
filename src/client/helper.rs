@@ -5,6 +5,8 @@ use std::collections::HashMap;
 
 #[derive(Debug, Default)]
 pub struct QualityStatus {
+    #[cfg(target_os = "android")]
+    pub latency_fps: Option<usize>,
     pub speed: Option<String>,
     pub fps: HashMap<usize, i32>,
     pub delay: Option<i32>,

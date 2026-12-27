@@ -404,6 +404,7 @@ class FfiModel with ChangeNotifier {
         parent.target?.serverModel.onClientRemove(evt);
       } else if (name == 'update_quality_status') {
         androidSessionLink?.sample(evt['delay'] as String?);
+        androidSessionLink?.updateProfile(evt);
         parent.target?.qualityMonitorModel.updateQualityStatus(evt);
       } else if (name == 'update_block_input_state') {
         updateBlockInputState(evt, peerId);

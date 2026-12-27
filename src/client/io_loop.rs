@@ -420,6 +420,8 @@ impl<T: InvokeUiSession> Remote<T> {
                                 Some(self.video_format.clone())
                             };
                             self.handler.update_quality_status(QualityStatus {
+                                #[cfg(target_os = "android")]
+                                latency_fps: self.frame_budget.applied.map(|p| p.fps),
                                 speed: Some(speed),
                                 fps,
                                 chroma,
@@ -1566,6 +1568,38 @@ impl<T: InvokeUiSession> Remote<T> {
         }
     }
 
+    #[cfg(target_os = "android")]
+    async fn update_latency_profile(&mut self, peer: &mut Stream) {
+        let (balanced, enabled) = {
+            let lc = self.handler.lc.read().unwrap();
+            (lc.conn_type == ConnType::DEFAULT_CONN && lc.image_quality == "balanced",
+             lc.ui_flutter.get("xn-low-latency").is_some_and(|v| v == "Y"))
+        };
+        if !balanced {
+            // A manual preset already sent its own quality. Never overwrite it.
+            self.frame_budget.applied = None;
+            return;
+        }
+        let next = enabled.then(|| self.frame_budget.profile());
+        if next == self.frame_budget.applied {
+            return;
+        }
+        let mut option = OptionMessage::new();
+        if let Some(p) = next {
+            option.custom_image_quality = p.quality << 8;
+        } else {
+            option.image_quality = ImageQuality::Balanced.into();
+        }
+        let mut misc = Misc::new();
+        misc.set_option(option);
+        let mut msg = Message::new();
+        msg.set_misc(misc);
+        match peer.send(&msg).await {
+            Ok(_) => self.frame_budget.applied = next,
+            Err(err) => log::trace!("Latency profile update failed: {err}"),
+        }
+    }
+
     // The controlled end can consider auto fps as the maximum decoding fps.
     #[inline]
     async fn fps_control(
@@ -1583,6 +1617,8 @@ impl<T: InvokeUiSession> Remote<T> {
             }
         });
         let custom_fps = self.handler.lc.read().unwrap().custom_fps.clone();
+        #[cfg(target_os = "android")]
+        self.update_latency_profile(peer).await;
         let custom_fps = custom_fps.lock().unwrap().clone();
         let mut custom_fps = custom_fps.unwrap_or(30);
         if custom_fps < 5 || custom_fps > 120 {
@@ -1625,6 +1661,13 @@ impl<T: InvokeUiSession> Remote<T> {
         if network_cap {
             limited_fps = self.frame_budget.limit(limited_fps);
         }
+        #[cfg(target_os = "android")]
+        let network_cap = if let Some(p) = self.frame_budget.applied {
+            limited_fps = limited_fps.min(p.fps);
+            network_cap || p.fps < custom_fps
+        } else {
+            network_cap
+        };
         let displays = self.video_threads.keys().cloned().collect::<Vec<_>>();
         let mut fps_trending = |display: usize| {
             let thread = self.video_threads.get_mut(&display)?;

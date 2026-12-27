@@ -1,4 +1,17 @@
+import 'package:flutter/foundation.dart';
+import 'adaptive_resolution.dart';
+
 class SessionLink {
+  final precision = ValueNotifier(false);
+  final resolution = AdaptiveResolution();
+  int? latencyFps;
+  VoidCallback? onProfile;
+
+  void updateProfile(Map<String, dynamic> event) {
+    if (event['speed']?.toString().isEmpty != false) return;
+    latencyFps = int.tryParse(event['latency_fps'] ?? '');
+    if (resolution.enabled || resolution.active) onProfile?.call();
+  }
   final _clock = Stopwatch()..start();
   int? channelMs, loginMs, frameMs;
   int attempts = 1;
@@ -6,6 +19,8 @@ class SessionLink {
   int? _lastSampleMs;
 
   void reconnect() {
+    latencyFps = null;
+    resolution.reset();
     attempts++;
     _clock.reset();
     channelMs = loginMs = frameMs = _lastSampleMs = null;

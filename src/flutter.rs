@@ -719,6 +719,8 @@ impl InvokeUiSession for FlutterHandler {
         self.push_event(
             "update_quality_status",
             &[
+                #[cfg(target_os = "android")]
+                ("latency_fps", &status.latency_fps.map_or(NULL, |fps| fps.to_string())),
                 ("speed", &status.speed.map_or(NULL, |it| it)),
                 (
                     "fps",
