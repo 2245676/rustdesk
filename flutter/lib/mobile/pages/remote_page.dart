@@ -27,6 +27,7 @@ import '../widgets/dialog.dart';
 import '../widgets/custom_scale_widget.dart';
 import '../widgets/custom_shortcuts.dart';
 import '../widgets/custom_shortcuts_settings.dart';
+import '../widgets/peer_floating_keys.dart';
 import '../remote_session_lifecycle.dart';
 
 final initText = '1' * 1024;
@@ -99,6 +100,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   final _uniqueKey = UniqueKey();
   Timer? _iosKeyboardWorkaroundTimer;
   List<CustomShortcut> _customShortcuts = [];
+  PeerFloatingKeys? _floatingKeys;
   RemoteSessionLifecycle? _sessionLifecycle;
 
   final _blockableOverlayState = BlockableOverlayState();
@@ -156,6 +158,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     HardwareKeyboard.instance.addHandler(_handleLocalKeyEvent);
     gFFI.inputModel.listenToMouse(true);
     gFFI.qualityMonitorModel.checkShowQualityMonitor(sessionId);
+    if (isAndroid) _floatingKeys = PeerFloatingKeys(widget.id, _customShortcuts);
     keyboardSubscription =
         keyboardVisibilityController.onChange.listen(onSoftKeyboardChanged);
     gFFI.chatModel
@@ -709,7 +712,16 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                                   ]) +
                         (isWebDesktop || ffiModel.viewOnly || !ffiModel.keyboard
                             ? []
-                            : [_customShortcutSettingsButton()]) +
+                            : [
+                                _customShortcutSettingsButton(),
+                                if (_floatingKeys != null)
+                                  IconButton(
+                                    tooltip: '悬浮按键',
+                                    color: Colors.white,
+                                    icon: const Icon(Icons.touch_app_outlined),
+                                    onPressed: () => _floatingKeys!.edit(context),
+                                  ),
+                              ]) +
                         (CustomShortcutStore.twoRows
                             ? []
                             : _quickNavigationButtons(ffiModel)) +
@@ -781,6 +793,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           );
           if (shortcuts != null && mounted) {
             setState(() => _customShortcuts = shortcuts);
+            _floatingKeys?.update(shortcuts);
           }
         },
       );
@@ -816,6 +829,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   // stack. The mouse-mode virtual mouse stays inside the region: see getBodyForMobile.
   Widget withKeyHelpTools(Widget body) => Stack(children: [
         Positioned.fill(child: body),
+        if (_floatingKeys != null) Positioned.fill(child: _floatingKeys!.layer()),
         Obx(() {
           final keyboardIsVisible = keyboardVisibilityController.isVisible;
           final chatKeyboardRequested =

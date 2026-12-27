@@ -22,6 +22,7 @@ import '../../models/shortcut_model.dart';
 import '../widgets/dialog.dart';
 import 'home_page.dart';
 import 'mobile_keyboard_shortcuts_page.dart';
+import 'network_diagnostics_page.dart';
 import 'scan_page.dart';
 
 class SettingsPage extends StatefulWidget implements PageShape {
@@ -776,6 +777,13 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
                     setState(callback);
                   });
                 }),
+          if (isAndroid && !disabledSettings && !_hideNetwork && !_hideServer)
+            SettingsTile(
+              title: const Text('网络诊断中心'),
+              leading: const Icon(Icons.monitor_heart_outlined),
+              onPressed: (context) => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const NetworkDiagnosticsPage())),
+            ),
           if (!_hideNetwork && !_hideProxy)
             SettingsTile(
                 title: Text(translate('Socks5/Http(s) Proxy')),

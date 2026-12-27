@@ -270,7 +270,6 @@ ParsedShortcutCombination parseShortcutCombination(String value) {
       ctrl: ctrl, alt: alt, shift: shift, command: command, key: key);
 }
 
-@visibleForTesting
 String normalizeShortcutKey(String key) {
   final upper = key.toUpperCase();
   if (upper.startsWith('VK_')) return upper;
