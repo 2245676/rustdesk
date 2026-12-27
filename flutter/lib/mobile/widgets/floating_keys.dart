@@ -90,6 +90,25 @@ class FloatingLayouts {
   }
 }
 
+// The Scaffold already excludes the bottom toolbar and the soft keyboard.
+// Give the top key bar its actual wrapped height before positioning the keys.
+class FloatingKeyViewport extends StatelessWidget {
+  const FloatingKeyViewport(
+      {super.key, required this.toolbar, required this.layer});
+  final Widget toolbar;
+  final Widget layer;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (_, box) {
+        return Column(children: [
+          ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: box.maxHeight),
+              child: toolbar),
+          Expanded(child: layer),
+        ]);
+      });
+}
+
 class FloatingKeyLayer extends StatelessWidget {
   const FloatingKeyLayer(
       {super.key,
@@ -104,6 +123,9 @@ class FloatingKeyLayer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+        if (onEdit == null && box.biggest.shortestSide < 44) {
+          return const SizedBox.shrink();
+        }
         return Stack(fit: StackFit.expand, children: [
           for (final spec in keys)
             if (actions.containsKey(spec.ref)) _positioned(spec, box),

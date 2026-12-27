@@ -42,6 +42,8 @@ class _NetworkDiagnosticsPageState extends State<NetworkDiagnosticsPage> {
         webrtc: mainGetLocalBoolOptionSync(kOptionEnableWebrtc),
         proxy: socks.isNotEmpty && socks.first.isNotEmpty,
         registration: status['status_num'] as int,
+        sharing: gFFI.serverModel.isStart,
+        disableUdp: option(kOptionDisableUdp) == 'Y',
       ).run();
     } catch (e) {
       _rows = [
@@ -98,7 +100,7 @@ class _NetworkDiagnosticsPageState extends State<NetworkDiagnosticsPage> {
             const SizedBox(height: 8),
             Text(_busy
                 ? '仅探测已配置的服务器，不修改网络设置。'
-                : '本次 $measured 项探测成功。耗时包含解析或握手。实际直连方式请在远控时查看连接质量。'),
+                : '本次 $measured 项探测成功。握手耗时包含解析和建连，不代表远控延迟。请在会话中查看实际连接质量。'),
             const SizedBox(height: 14),
             if (_busy)
               const LinearProgressIndicator()

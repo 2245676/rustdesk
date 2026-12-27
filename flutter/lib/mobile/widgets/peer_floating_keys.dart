@@ -19,6 +19,7 @@ class PeerFloatingKeys {
 
   final String _option;
   final layouts = FloatingLayouts().obs;
+  final _hidden = false.obs;
   final _actions = <String, FloatingActionKey>{};
   final _session = gFFI.sessionId;
 
@@ -62,12 +63,33 @@ class PeerFloatingKeys {
                 FloatingKeysPage(layouts: layouts.value, actions: _actions)));
     if (result == null) return;
     await bind.mainSetLocalOption(key: _option, value: result.encode());
+    _hidden.value = false;
     layouts.value = result;
   }
 
-  Widget layer() => Obx(() {
+  Widget visibilityButton(BuildContext context) => Obx(() {
         final config = layouts.value;
         if (!config.enabled ||
+            !config
+                .keys(MediaQuery.orientationOf(context))
+                .any((key) => _actions.containsKey(key.ref))) {
+          return const SizedBox.shrink();
+        }
+        return IconButton(
+          tooltip: _hidden.value ? '显示悬浮按键' : '隐藏悬浮按键',
+          color: Colors.white,
+          icon: Icon(_hidden.value ? Icons.visibility_off : Icons.visibility),
+          onPressed: () => _hidden.value = !_hidden.value,
+        );
+      });
+
+  Widget withToolbar(Widget toolbar) => Positioned.fill(
+      child: FloatingKeyViewport(toolbar: toolbar, layer: _layer()));
+
+  Widget _layer() => Obx(() {
+        final config = layouts.value;
+        if (!config.enabled ||
+            _hidden.value ||
             !gFFI.ffiModel.pi.isSet.value ||
             gFFI.ffiModel.waitForFirstImage.value) {
           return const SizedBox.shrink();

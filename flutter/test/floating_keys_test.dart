@@ -81,4 +81,34 @@ void main() {
     await tester.tapAt(const Offset(15, 15));
     expect(canvas, 1);
   });
+
+  testWidgets(
+      'toolbar and keyboard resize the live area without changing the layout',
+      (tester) async {
+    final key = FloatingKeySpec('a', .5, 0);
+    final bottom = FloatingKeySpec('b', .5, 1);
+    final actions = {
+      'a': FloatingActionKey('上', Icons.arrow_upward, () {}),
+      'b': FloatingActionKey('下', Icons.arrow_downward, () {})
+    };
+    Future<void> show(double height, double bar) =>
+        tester.pumpWidget(MaterialApp(
+            home: Align(
+                alignment: Alignment.topCenter,
+                child: SizedBox(
+                    height: height,
+                    child: FloatingKeyViewport(
+                        toolbar: SizedBox(height: bar, width: double.infinity),
+                        layer: FloatingKeyLayer(
+                            keys: [key, bottom], actions: actions))))));
+    await show(600, 0);
+    expect(tester.getTopLeft(find.text('上')).dy, lessThan(60));
+    await show(350, 117);
+    expect(tester.getTopLeft(find.text('上')).dy, greaterThanOrEqualTo(117));
+    expect(tester.getBottomLeft(find.text('下')).dy, lessThanOrEqualTo(350));
+    await show(108, 117);
+    expect(find.text('上'), findsNothing);
+    await show(600, 0);
+    expect(tester.getTopLeft(find.text('上')).dy, lessThan(60));
+  });
 }

@@ -6,16 +6,22 @@ DiagnosticConfig config(
         {String id = '',
         String api = 'https://example.invalid',
         bool proxy = false,
+        bool ws = false,
+        bool sharing = true,
+        bool disableUdp = false,
+        int registration = 1,
         String relay = '',
         String wsPort = ''}) =>
     DiagnosticConfig(
         id: id,
         relay: relay,
         api: api,
-        ws: false,
+        ws: ws,
         wsPort: wsPort,
         webrtc: false,
-        registration: 1,
+        registration: registration,
+        sharing: sharing,
+        disableUdp: disableUdp,
         key: 'private-test-value',
         proxy: proxy);
 
@@ -77,8 +83,55 @@ void main() {
         containsAll([
           'ID TCP · ${server.port}',
           'ID UDP · ${server.port}',
-          '中继 WS',
+          '中继 WS 握手',
           'API · HTTP(S)'
         ]));
+  });
+
+  test('only report registration trouble when screen sharing is running',
+      () async {
+    for (final sharing in [false, true]) {
+      final rows =
+          await config(api: '', sharing: sharing, registration: -1).run();
+      expect(rows.first.state, sharing ? CheckState.warning : CheckState.info);
+    }
+  });
+
+  test(
+      'WebSocket mode keeps standard port failures informational and reports handshake failures',
+      () async {
+    final local = InternetAddress.loopbackIPv4;
+    final reserved = await ServerSocket.bind(local, 0);
+    final port = reserved.port;
+    await reserved.close();
+    for (final ws in [true, false]) {
+      final rows =
+          await config(id: '127.0.0.1:$port', api: '', ws: ws, disableUdp: true)
+              .run();
+      expect(rows.singleWhere((e) => e.name.startsWith('ID TCP')).state,
+          ws ? CheckState.info : CheckState.failed);
+      expect(rows.singleWhere((e) => e.name.startsWith('ID UDP')).state,
+          CheckState.info);
+      if (ws) {
+        expect(rows.singleWhere((e) => e.name.startsWith('ID WS')).state,
+            CheckState.failed);
+      }
+    }
+  });
+
+  test('handshake measurement does not wait for slow WebSocket close',
+      () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((req) async {
+      final socket = await WebSocketTransformer.upgrade(req);
+      await Future<void>.delayed(const Duration(milliseconds: 1400));
+      socket.listen(null, onDone: () => socket.close());
+    });
+    final rows =
+        await config(id: 'ws://127.0.0.1:${server.port}', api: '').run();
+    final result = rows.singleWhere((e) => e.name == 'ID WS 握手');
+    expect(result.state, CheckState.ok);
+    expect(result.ms, lessThan(950));
   });
 }

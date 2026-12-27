@@ -721,6 +721,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                                     icon: const Icon(Icons.touch_app_outlined),
                                     onPressed: () => _floatingKeys!.edit(context),
                                   ),
+                                if (_floatingKeys != null)
+                                  _floatingKeys!.visibilityButton(context),
                               ]) +
                         (CustomShortcutStore.twoRows
                             ? []
@@ -827,26 +829,23 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   // also reach the canvas recognizers, which would send it to the remote as a mouse event.
   // The cursor and the touch-mode virtual mouse stay above the bar, as they were inside the canvas
   // stack. The mouse-mode virtual mouse stays inside the region: see getBodyForMobile.
-  Widget withKeyHelpTools(Widget body) => Stack(children: [
-        Positioned.fill(child: body),
-        if (_floatingKeys != null) Positioned.fill(child: _floatingKeys!.layer()),
-        Obx(() {
-          final keyboardIsVisible = keyboardVisibilityController.isVisible;
-          final chatKeyboardRequested =
-              gFFI.chatModel.softKeyboardRequested.value;
-          return KeyHelpTools(
-              keyboardIsVisible:
-                  keyboardIsVisible && (_showEdit || chatKeyboardRequested),
-              showGestureHelp: _showGestureHelp,
-              visible: !(keyboardIsVisible &&
-                  CustomShortcutStore.hideKeyboardTaskBar));
-        }),
-        if (showCursorPaint) CursorPaint(widget.id),
-        if (gFFI.ffiModel.touchMode)
-          FloatingMouse(
-            ffi: gFFI,
-          ),
-      ]);
+  Widget withKeyHelpTools(Widget body) {
+    final toolbar = Obx(() {
+      final keyboardIsVisible = keyboardVisibilityController.isVisible;
+      final chatKeyboardRequested = gFFI.chatModel.softKeyboardRequested.value;
+      return KeyHelpTools(
+          keyboardIsVisible:
+              keyboardIsVisible && (_showEdit || chatKeyboardRequested),
+          showGestureHelp: _showGestureHelp,
+          visible: !(keyboardIsVisible && CustomShortcutStore.hideKeyboardTaskBar));
+    });
+    return Stack(children: [
+      Positioned.fill(child: body),
+      _floatingKeys?.withToolbar(toolbar) ?? toolbar,
+      if (showCursorPaint) CursorPaint(widget.id),
+      if (gFFI.ffiModel.touchMode) FloatingMouse(ffi: gFFI),
+    ]);
+  }
 
   Widget getBodyForMobile() {
     return Container(

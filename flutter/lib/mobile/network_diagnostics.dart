@@ -26,11 +26,13 @@ class DiagnosticConfig {
     required this.webrtc,
     required this.proxy,
     required this.registration,
+    required this.sharing,
+    required this.disableUdp,
     required this.key,
   });
 
   final String id, relay, api, wsPort, key;
-  final bool ws, webrtc, proxy;
+  final bool ws, webrtc, proxy, sharing, disableUdp;
   final int registration;
 
   static Uri endpoint(String address, int defaultPort) {
@@ -89,14 +91,17 @@ class DiagnosticConfig {
 
   Future<List<NetworkCheck>> run() async {
     final results = [
+      if (!sharing)
+        const NetworkCheck('本机被控服务', '未启动。主动控制其他设备无需开启屏幕共享。', CheckState.info)
+      else
+        NetworkCheck(
+            '本机被控 · ID 注册',
+            registration > 0
+                ? '已就绪'
+                : (registration == 0 ? '正在注册，请稍后重新检测' : '未就绪，请核对 ID 设置和服务状态'),
+            registration > 0 ? CheckState.ok : CheckState.warning),
       NetworkCheck(
-          'ID 注册状态',
-          registration > 0
-              ? '已就绪'
-              : (registration == 0 ? '连接中或服务未启动' : '未就绪，请核对 ID 设置和服务状态'),
-          registration > 0 ? CheckState.ok : CheckState.warning),
-      NetworkCheck(
-          '连接设置',
+          '主动连接设置',
           'WebSocket ${ws ? "开启" : "关闭"} · WebRTC ${webrtc ? "开启" : "关闭"}',
           CheckState.info),
       _keyCheck(),
@@ -109,8 +114,8 @@ class DiagnosticConfig {
     final jobs = <Future<NetworkCheck>>[];
     void checkServer(String label, String raw, int port, bool isRelay) {
       if (raw.trim().isEmpty) {
-        results.add(NetworkCheck(
-            label, isRelay ? '自动分配，未探测指定中继' : '默认服务器，参考注册状态', CheckState.info));
+        results.add(NetworkCheck(label,
+            isRelay ? '自动分配，未探测指定中继' : '使用默认服务器，未探测指定 ID 地址', CheckState.info));
         return;
       }
       try {
@@ -129,16 +134,20 @@ class DiagnosticConfig {
                 timeout: _timeout);
             socket.destroy();
             return '端口可达';
-          }, '检查端口、服务或防火墙', optional: ws));
-          if (!isRelay) {
+          }, ws ? '普通端口不可达，WebSocket 使用独立通道' : '检查端口、服务或防火墙',
+              failure: ws ? CheckState.info : CheckState.failed));
+          if (!isRelay && disableUdp) {
+            results.add(
+                const NetworkCheck('ID UDP', '设置中已禁用，跳过探测', CheckState.info));
+          } else if (!isRelay) {
             jobs.add(_probe('ID UDP · ${server.port}', () => _udp(server),
-                '未收到 NAT 响应，可能受限或服务端不支持',
-                optional: true));
+                ws ? '未收到 NAT 响应，WebSocket 不依赖此端口' : '未收到 NAT 响应，可能受限或服务端不支持',
+                failure: ws ? CheckState.info : CheckState.warning));
           }
         }
         if (ws || server.scheme != 'tcp') {
           final address = websocket(server, isRelay: isRelay);
-          jobs.add(_probe('$label ${address.scheme.toUpperCase()}',
+          jobs.add(_probe('$label ${address.scheme.toUpperCase()} 握手',
               () => _http(address), '检查 WebSocket 端口和反向代理路径'));
         }
       } on FormatException {
@@ -159,7 +168,7 @@ class DiagnosticConfig {
             url.port < 1 ||
             url.port > 65535) throw const FormatException();
         return _http(url);
-      }, '检查 API 地址和服务状态', optional: true));
+      }, '检查 API 地址和服务状态', failure: CheckState.warning));
     } else {
       results.add(const NetworkCheck('API', '未指定地址，跳过独立检测', CheckState.info));
     }
@@ -170,9 +179,8 @@ class DiagnosticConfig {
 
 Future<NetworkCheck> _probe(
     String label, Future<String> Function() run, String tip,
-    {bool optional = false}) async {
+    {CheckState failure = CheckState.failed}) async {
   final watch = Stopwatch()..start();
-  final failure = optional ? CheckState.warning : CheckState.failed;
   try {
     final detail = await run().timeout(_timeout);
     return NetworkCheck(
@@ -196,9 +204,10 @@ Future<String> _http(Uri uri) async {
           await WebSocket.connect(uri.toString(), customClient: client)
               .timeout(_timeout);
       socket.listen(null, onError: (Object _) => socket.close());
-      await socket
-          .close()
-          .timeout(const Duration(seconds: 1), onTimeout: () => null);
+      // The peer's close response is not part of the opening handshake.
+      unawaited(socket.close().then<void>((_) {}, onError: (Object _) {
+        client.close(force: true);
+      }));
       return '握手成功';
     }
     final request = await client.headUrl(uri).timeout(_timeout);
