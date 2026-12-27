@@ -29,6 +29,8 @@ import '../widgets/custom_shortcuts.dart';
 import '../widgets/custom_shortcuts_settings.dart';
 import '../widgets/peer_floating_keys.dart';
 import '../remote_session_lifecycle.dart';
+import '../session_link.dart';
+import '../widgets/session_link_sheet.dart';
 
 final initText = '1' * 1024;
 
@@ -140,6 +142,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         onExit: _exitStaleSession,
       );
       gFFI.ffiModel.androidRemoteSessionLifecycle = _sessionLifecycle;
+      gFFI.ffiModel.androidSessionLink = SessionLink();
     }
     gFFI.start(
       widget.id,
@@ -209,6 +212,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     if (identical(gFFI.ffiModel.androidRemoteSessionLifecycle, _sessionLifecycle)) {
       gFFI.ffiModel.androidRemoteSessionLifecycle = null;
+      gFFI.ffiModel.androidSessionLink = null;
     }
     // Close the session up-front. `gFFI.close()` below only calls `sessionClose`
     // after several awaits (canvas save, image update, the `enable_soft_keyboard`
@@ -662,6 +666,13 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                               clientClose(sessionId, gFFI);
                             },
                           ),
+                          if (isAndroid)
+                            IconButton(
+                              tooltip: '连接分析',
+                              color: Colors.white,
+                              icon: const Icon(Icons.monitor_heart_outlined),
+                              onPressed: () => showSessionLink(context),
+                            ),
                           if (bind.mainGetBuildinOption(
                                   key: kOptionHideToolbarDisplaySettings) !=
                               'Y')

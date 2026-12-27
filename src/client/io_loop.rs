@@ -99,6 +99,8 @@ pub struct Remote<T: InvokeUiSession> {
     peer_info: ParsedPeerInfo,
     video_threads: HashMap<usize, VideoThread>,
     last_auto_fps: Option<usize>,
+    #[cfg(target_os = "android")]
+    frame_budget: super::android_link::FrameBudget,
     chroma: Arc<RwLock<Option<Chroma>>>,
     last_record_state: bool,
     sent_close_reason: bool,
@@ -153,6 +155,8 @@ impl<T: InvokeUiSession> Remote<T> {
             peer_info: Default::default(),
             video_threads: Default::default(),
             last_auto_fps: None,
+            #[cfg(target_os = "android")]
+            frame_budget: Default::default(),
             chroma: Default::default(),
             last_record_state: false,
             sent_close_reason: false,
@@ -1562,7 +1566,6 @@ impl<T: InvokeUiSession> Remote<T> {
         }
     }
 
-    // Currently, this function only considers decoding speed and queue length, not network delay.
     // The controlled end can consider auto fps as the maximum decoding fps.
     #[inline]
     async fn fps_control(
@@ -1611,6 +1614,17 @@ impl<T: InvokeUiSession> Remote<T> {
             limited_fps = custom_fps;
         }
         let last_auto_fps = self.last_auto_fps;
+        #[cfg(target_os = "android")]
+        let network_cap = {
+            let lc = self.handler.lc.read().unwrap();
+            lc.conn_type == ConnType::DEFAULT_CONN
+                && lc.image_quality == "balanced"
+                && self.frame_budget.limit(custom_fps) < custom_fps
+        };
+        #[cfg(target_os = "android")]
+        if network_cap {
+            limited_fps = self.frame_budget.limit(limited_fps);
+        }
         let displays = self.video_threads.keys().cloned().collect::<Vec<_>>();
         let mut fps_trending = |display: usize| {
             let thread = self.video_threads.get_mut(&display)?;
@@ -1639,6 +1653,9 @@ impl<T: InvokeUiSession> Remote<T> {
         let trendings: Vec<_> = displays.iter().map(|k| fps_trending(*k)).collect();
         let should_decrease = trendings.iter().any(|v| *v == Some(false));
         let should_increase = !should_decrease && trendings.iter().any(|v| *v == Some(true));
+        #[cfg(target_os = "android")]
+        let should_decrease = should_decrease
+            || (network_cap && last_auto_fps.is_some_and(|fps| fps > limited_fps));
         if last_auto_fps.is_none() || should_decrease || should_increase {
             // limited_fps to ensure decoding is faster than encoding
             let mut auto_fps = limited_fps;
@@ -2504,6 +2521,10 @@ impl<T: InvokeUiSession> Remote<T> {
                     _ => {}
                 },
                 Some(message::Union::TestDelay(t)) => {
+                    #[cfg(target_os = "android")]
+                    if !t.from_client && self.first_frame {
+                        self.frame_budget.sample(t.last_delay as u32);
+                    }
                     self.handler.handle_test_delay(t, peer).await;
                 }
                 Some(message::Union::AudioFrame(frame)) => {

@@ -102,6 +102,8 @@ mod audio_playback_recovery;
 #[cfg(all(test, not(target_os = "linux")))]
 #[path = "client/tests/audio_state_tests.rs"]
 mod audio_state_tests;
+#[cfg(any(target_os = "android", test))]
+mod android_link;
 pub mod file_trait;
 pub mod helper;
 pub mod io_loop;
@@ -650,6 +652,18 @@ impl Client {
         }
     }
 
+    fn relay_race_ms(_conn_type: ConnType, _setup_ms: u64) -> u64 {
+        #[cfg(target_os = "android")]
+        if _conn_type == ConnType::DEFAULT_CONN
+            && LocalConfig::get_option(keys::OPTION_RELAY_FALLBACK_DELAY)
+                .trim()
+                .is_empty()
+        {
+            return android_link::preference_ms(_setup_ms);
+        }
+        Self::relay_fallback_delay_ms()
+    }
+
     /// UDP-NAT-test wait when the TCP clock is implausible (see TCP_RTT_PLAUSIBLE_MIN). The
     /// normal bound is `rtt / 2`: the test has been running since before the TCP connect, so on
     /// a network where TCP RTT ~ UDP RTT its response has already landed. A transparent TCP
@@ -1180,7 +1194,7 @@ impl Client {
                                 race_transports_prefer_webrtc(
                                     webrtc_fut,
                                     connect_futures,
-                                    Self::relay_fallback_delay_ms(),
+                                    Self::relay_race_ms(conn_type, rtt.as_millis() as u64),
                                     |result| result.3,
                                 )
                                 .await
@@ -1526,7 +1540,7 @@ impl Client {
                 race_transports_prefer_webrtc(
                     webrtc_fut,
                     direct_futures,
-                    Self::relay_fallback_delay_ms(),
+                    Self::relay_race_ms(conn_type, punch_time_used),
                     |r| r.3,
                 )
                 .await

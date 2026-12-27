@@ -75,6 +75,7 @@ void main() {
       udp.send([0xaa, 1, 2, 8, 42], packet.address, packet.port);
     });
     final host = '127.0.0.1:${server.port}';
+    expect(await probeSessionUdp(host, () => true), contains('0/5（0%）'));
     final rows =
         await config(id: host, api: 'http://$host', relay: 'ws://$host').run();
     final successful = rows.where((e) => e.ms != null).map((e) => e.name);

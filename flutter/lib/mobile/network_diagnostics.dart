@@ -220,8 +220,27 @@ Future<String> _http(Uri uri) async {
   }
 }
 
-Future<String> _udp(Uri server) async {
+Future<String> probeSessionUdp(String address, bool Function() active) async {
+  final server = DiagnosticConfig.endpoint(address, 21116);
+  if (server.scheme != 'tcp') return '当前服务器未指定原生 UDP 端口';
   final host =
+      (await InternetAddress.lookup(server.host).timeout(_timeout)).first;
+  var missed = 0;
+  for (var i = 0; i < 5; i++) {
+    if (!active()) return '已取消';
+    try {
+      await _udp(server, resolved: host, timeout: const Duration(milliseconds: 1200));
+    } on TimeoutException {
+      missed++;
+    }
+    if (i < 4) await Future<void>.delayed(const Duration(milliseconds: 200));
+  }
+  return 'ID 服务器 UDP 未响应 $missed/5（${missed * 20}%）';
+}
+
+Future<String> _udp(Uri server,
+    {InternetAddress? resolved, Duration timeout = _timeout}) async {
+  final host = resolved ??
       (await InternetAddress.lookup(server.host).timeout(_timeout)).first;
   final socket = await RawDatagramSocket.bind(
       host.type == InternetAddressType.IPv6
@@ -246,7 +265,7 @@ Future<String> _udp(Uri server) async {
           length == data.length - start &&
           data[start] == 8 &&
           data[start + 1] != 0;
-    }).timeout(_timeout);
+    }).timeout(timeout);
     return '收到 NAT 响应，不代表已与对端直连';
   } finally {
     socket.close();
