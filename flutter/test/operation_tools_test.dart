@@ -9,6 +9,15 @@ import 'package:flutter_hbb/mobile/widgets/precision_pad.dart';
 import 'package:flutter_hbb/mobile/widgets/touch_tools.dart';
 
 void main() {
+  test('Chinese keyboard separators preserve macro steps and delays', () {
+    const value = 'F6； WAIT 1500； F7';
+    expect(ShortcutPlan.timed(value), isTrue);
+    expect(ShortcutPlan.parse(value).steps, [
+      (key: 'F6', delay: 0),
+      (key: 'F7', delay: 1500),
+    ]);
+  });
+
   test('all preset keys have stable references and fit both orientations', () {
     for (final preset in KeyPreset.values) {
       for (final orientation in Orientation.values) {

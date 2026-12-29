@@ -6,12 +6,13 @@ class ShortcutPlan {
   final int duration;
   ShortcutPlan._(this.steps, this.duration);
   static final _wait = RegExp(r'^WAIT\b', caseSensitive: false);
+  static final _separator = RegExp('[;；]');
   static bool timed(String value) =>
-      value.split(';').any((step) => _wait.hasMatch(step.trim()));
+      value.split(_separator).any((step) => _wait.hasMatch(step.trim()));
   static ShortcutPlan parse(String value) {
     final steps = <({String key, int delay})>[];
     int total = 0, delay = 0;
-    for (final raw in value.split(';')) {
+    for (final raw in value.split(_separator)) {
       final step = raw.trim();
       if (step.isEmpty) continue;
       if (_wait.hasMatch(step)) {

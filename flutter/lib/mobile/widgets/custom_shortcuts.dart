@@ -210,7 +210,7 @@ void runCustomShortcut(InputModel input, CustomShortcut shortcut) {
 
 @visibleForTesting
 List<String> splitCustomShortcutMacro(String value) =>
-    value.split(';').map((s) => s.trim()).toList();
+    value.split(RegExp('[;；]')).map((s) => s.trim()).toList();
 
 void _sendKeyCombination(InputModel input, String value) {
   if (value.isEmpty) return;
