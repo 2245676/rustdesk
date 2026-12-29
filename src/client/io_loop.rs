@@ -290,6 +290,10 @@ impl<T: InvokeUiSession> Remote<T> {
 
                 let _keep_it = client::hc_connection(feedback, rendezvous_server, token).await;
                 let mut last_recv_time = Instant::now();
+                #[cfg(target_os = "android")]
+                let mut handover = super::android_link::Handover::new(super::android_link::route_generation());
+                #[cfg(target_os = "android")]
+                let mut held_buttons = 0;
                 let mut webrtc_suspect_since: Option<Instant> = None;
                 let mut last_rx_progress = peer.rx_progress();
                 let mut peer_gone = false;
@@ -305,6 +309,8 @@ impl<T: InvokeUiSession> Remote<T> {
                                     }
                                     Ok(ref bytes) => {
                                         last_recv_time = Instant::now();
+                                        #[cfg(target_os = "android")]
+                                        handover.received();
                                         if !received {
                                             received = true;
                                             self.handler.update_received(true);
@@ -328,6 +334,20 @@ impl<T: InvokeUiSession> Remote<T> {
                         }
                         d = self.receiver.recv() => {
                             if let Some(d) = d {
+                                #[cfg(target_os = "android")]
+                                let d = {
+                                    let (event, boundary) = self.android_input_batch(d, held_buttons);
+                                    if let Some(next) = boundary {
+                                        if !self.handle_msg_from_ui(event, &mut peer).await {
+                                            break;
+                                        }
+                                        Self::track_buttons(&next, &mut held_buttons);
+                                        next
+                                    } else {
+                                        Self::track_buttons(&event, &mut held_buttons);
+                                        event
+                                    }
+                                };
                                 if !self.handle_msg_from_ui(d, &mut peer).await {
                                     break;
                                 }
@@ -379,6 +399,13 @@ impl<T: InvokeUiSession> Remote<T> {
                                     .as_ref()
                                     .and_then(|k| k.peer_silent_for())
                                     .map_or(false, |silent| silent >= KCP_PEER_SILENCE_LIMIT);
+                            #[cfg(target_os = "android")]
+                            if conn_type == ConnType::DEFAULT_CONN && self.first_frame
+                                && !self.handler.is_restarting_remote_device()
+                                && handover.stalled(super::android_link::route_generation(), progressed, std::time::Instant::now())
+                            {
+                                peer_gone = true;
+                            }
                             if peer_gone {
                                 log::info!("Peer stopped answering, reconnecting");
                                 #[cfg(feature = "flutter")]
@@ -763,6 +790,31 @@ impl<T: InvokeUiSession> Remote<T> {
             }
             tokio::task::spawn_blocking(read_clipboard);
         });
+    }
+
+    #[cfg(target_os = "android")]
+    fn track_buttons(data: &Data, held: &mut i32) {
+        use crate::common::input::{MOUSE_TYPE_DOWN, MOUSE_TYPE_MASK, MOUSE_TYPE_UP};
+        if let Data::Message(msg) = data {
+            if let Some(message::Union::MouseEvent(m)) = &msg.union {
+                match m.mask & MOUSE_TYPE_MASK {
+                    MOUSE_TYPE_DOWN => *held |= m.mask >> 3,
+                    MOUSE_TYPE_UP => *held &= !(m.mask >> 3),
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    #[cfg(target_os = "android")]
+    fn android_input_batch(&mut self, event: Data, held: i32) -> (Data, Option<Data>) {
+        let plain = |data: &Data| matches!(data, Data::Message(m)
+            if matches!(&m.union, Some(message::Union::MouseEvent(e))
+                if e.mask == 0 && e.modifiers.is_empty()));
+        if held != 0 || self.frame_budget.applied.is_none() || !plain(&event) {
+            return (event, None);
+        }
+        super::android_link::latest_move(event, || self.receiver.try_recv().ok(), plain)
     }
 
     async fn handle_msg_from_ui(&mut self, data: Data, peer: &mut Stream) -> bool {
@@ -1727,6 +1779,8 @@ impl<T: InvokeUiSession> Remote<T> {
             let ctl = &mut thread.fps_control;
             let video_queue = thread.video_queue.read().unwrap();
             let tolerable = std::cmp::min(min_decode_fps, video_queue.capacity() / 2);
+            #[cfg(target_os = "android")]
+            let tolerable = self.frame_budget.refresh_threshold(tolerable, video_queue.capacity());
             if ctl.refresh_times < 20 // enough
                     && (video_queue.len() > tolerable
                             && (ctl.refresh_times == 0 || ctl.last_refresh_instant.map(|t|t.elapsed().as_secs() > 10).unwrap_or(false)))

@@ -527,7 +527,9 @@ impl Client {
         // WebRTC uses its own ICE sockets and does not depend on the legacy UDP punch socket.
         // When this request carries an offer, `_start_inner` keeps its rendezvous socket solely
         // for trickle signaling; a separate offer-less request owns any TCP punch attempt.
-        let webrtc_offerer = if Self::should_create_webrtc_offerer(&interface) {
+        let webrtc_offerer = if !Self::parallel_ws_offer(conn_type, &interface)
+            && Self::should_create_webrtc_offerer(&interface)
+        {
             // ICE policy follows relay-by-POLICY, not force_relay: under WebSocket the
             // latter is set for the classic paths, but ICE opens its own sockets and may
             // still go direct - that is the only P2P path ws deployments have.
@@ -599,6 +601,14 @@ impl Client {
             Ok(conn) => Ok((conn.0 .0, conn.0 .1, conn.0 .2)),
             Err(e) => Err(e),
         }
+    }
+
+    // WebSocket has one signaling request and no socket reuse for TCP punching.
+    fn parallel_ws_offer(conn_type: ConnType, interface: &impl Interface) -> bool {
+        cfg!(target_os = "android")
+            && conn_type == ConnType::DEFAULT_CONN
+            && interface.is_force_relay()
+            && use_ws()
     }
 
     fn is_expected_webrtc_ice_candidate(ice: &IceCandidate, session_key: &str) -> bool {
@@ -837,9 +847,34 @@ impl Client {
         // into_inner() once the stream is adopted into a connection attempt.
         let mut webrtc_offerer = webrtc_offerer.map(OffererGuard::new);
         let mut start = Instant::now();
-        let mut socket = connect_tcp(&*rendezvous_server, CONNECT_TIMEOUT).await;
+        let (mut socket, rtt) = if Self::parallel_ws_offer(conn_type, &interface)
+            && stop_udp_tx.is_some()
+            && webrtc_offerer.is_none()
+            && Self::should_create_webrtc_offerer(&interface)
+        {
+            let relay_only = interface.is_policy_relay();
+            let (connection, offer) = tokio::join!(
+                async {
+                    let socket = connect_tcp(&*rendezvous_server, CONNECT_TIMEOUT).await;
+                    (socket, start.elapsed())
+                },
+                async {
+                    match WebRTCStream::new("", relay_only, CONNECT_TIMEOUT).await {
+                        Ok(stream) => Some(OffererGuard::new(stream)),
+                        Err(err) => {
+                            log::warn!("WebRTC offer setup failed: {}", err);
+                            None
+                        }
+                    }
+                }
+            );
+            webrtc_offerer = offer;
+            connection
+        } else {
+            let socket = connect_tcp(&*rendezvous_server, CONNECT_TIMEOUT).await;
+            (socket, start.elapsed())
+        };
         debug_assert!(!servers.contains(&rendezvous_server));
-        let rtt = start.elapsed();
         log::debug!("TCP connection establishment time used: {:?}", rtt);
         if socket.is_err() && !servers.is_empty() {
             log::info!("try the other servers: {:?}", servers);
@@ -3451,7 +3486,33 @@ impl LoginConfigHandler {
             msg.disable_clipboard = BoolOption::Yes.into();
         }
         msg.supported_decoding = MessageField::some(self.get_supported_decoding());
+        #[cfg(target_os = "android")]
+        self.prepare_android_stream(&mut msg);
         Some(msg)
+    }
+
+    #[cfg(target_os = "android")]
+    fn prepare_android_stream(&self, msg: &mut OptionMessage) {
+        use base::message_proto::supported_decoding::PreferCodec;
+        if self.conn_type != ConnType::DEFAULT_CONN
+            || self.image_quality != "balanced"
+            || !self.ui_flutter.get("xn-low-latency").is_some_and(|v| v == "Y")
+        {
+            return;
+        }
+        // Apply the existing low latency budget to the first keyframe too.
+        msg.custom_image_quality = android_link::FrameBudget::default().profile().quality << 8;
+        let Some(decoding) = msg.supported_decoding.as_mut() else { return };
+        if decoding.prefer.enum_value() != Ok(PreferCodec::Auto)
+            || decoding.prefer_chroma.enum_value() != Ok(base::message_proto::Chroma::I420)
+        {
+            return;
+        }
+        if let Some(hevc) = android_link::prefer_hevc(
+            self.direct, decoding.ability_h264 > 0, decoding.ability_h265 > 0,
+        ) {
+            decoding.prefer = if hevc { PreferCodec::H265 } else { PreferCodec::H264 }.into();
+        }
     }
 
     pub fn get_supported_decoding(&self) -> SupportedDecoding {
