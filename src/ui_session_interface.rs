@@ -927,7 +927,7 @@ impl<T: InvokeUiSession> Session<T> {
         command: bool,
     ) {
         #[cfg(target_os = "android")]
-        if press && !alt && !ctrl && !shift && !command {
+        if !alt && !ctrl && !shift && !command {
             if let Some(scan) = crate::client::navigation_scan(name) {
                 let platform = self.peer_platform();
                 if platform == crate::PLATFORM_WINDOWS
@@ -940,7 +940,9 @@ impl<T: InvokeUiSession> Session<T> {
                     let mut event = KeyEvent::new();
                     event.mode = KeyboardMode::Map.into();
                     event.set_chr(scan);
-                    event.press = true;
+                    // The floating navigation preset sends separate down/up edges.
+                    event.press = press;
+                    event.down = down && !press;
                     self.send_key_event(&event);
                     return;
                 }
