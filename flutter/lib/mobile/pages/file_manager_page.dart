@@ -11,6 +11,8 @@ import '../../common.dart';
 import '../../common/widgets/dialog.dart';
 import '../../consts.dart';
 import '../../utils/android_documents.dart';
+import '../transfer_desk.dart';
+import '../widgets/transfer_actions.dart';
 
 class FileManagerPage extends StatefulWidget {
   FileManagerPage(
@@ -68,6 +70,7 @@ extension SelectModeExt on Rx<SelectMode> {
 
 class _FileManagerPageState extends State<FileManagerPage> {
   final model = gFFI.fileModel;
+  late final TransferDesk? desk = isAndroid ? TransferDesk(model, widget.id) : null;
   final selectMode = SelectMode.none.obs;
 
   var showLocal = true;
@@ -292,6 +295,7 @@ class _FileManagerPageState extends State<FileManagerPage> {
 
   @override
   void dispose() {
+    desk?.dispose();
     model.close().whenComplete(() {
       gFFI.close();
       gFFI.dialogManager.dismissAll();
@@ -540,10 +544,12 @@ class _FileManagerPageState extends State<FileManagerPage> {
         body: showLocal
             ? FileManagerView(
                 controller: model.localController,
+                desk: desk,
                 selectMode: selectMode,
               )
             : FileManagerView(
                 controller: model.remoteController,
+                desk: desk,
                 selectMode: selectMode,
               ),
         bottomSheet: bottomSheet(),
@@ -634,7 +640,12 @@ class _FileManagerPageState extends State<FileManagerPage> {
                         : model.localController;
                     final thisSideData =
                         DirectoryData(currentDir, currentOptions);
-                    otherSide.sendFiles(selectedItems, thisSideData);
+                    if (desk == null) {
+                      otherSide.sendFiles(selectedItems, thisSideData);
+                    } else {
+                      desk!.send(otherSide, selectedItems, thisSideData)
+                          .catchError((_) => showToast('传输未完成，请检查目标目录和任务状态'));
+                    }
                     selectedItems.items.clear();
                     selectMode.value = SelectMode.none;
                   },
@@ -653,6 +664,14 @@ class _FileManagerPageState extends State<FileManagerPage> {
               .firstWhereOrNull((job) => job.state == JobState.inProgress) ??
           jobTable.last;
 
+      void dismissFinished() {
+        if (desk == null) {
+          jobTable.clear();
+        } else {
+          jobTable.removeWhere((job) =>
+              job.state == JobState.done || job.state == JobState.error);
+        }
+      }
       switch (activeJob.state) {
         case JobState.inProgress:
           return BottomSheetBody(
@@ -660,23 +679,36 @@ class _FileManagerPageState extends State<FileManagerPage> {
             title: translate("Waiting"),
             text: "${readableFileSize(activeJob.speed)}/s",
             onCanceled: () {
+              if (desk != null && activeJob.type == JobType.transfer) {
+                desk!.cancel(activeJob).catchError((_) => showToast('无法取消传输'));
+                return;
+              }
               model.jobController.cancelJob(activeJob.id);
               jobTable.clear();
             },
           );
         case JobState.done:
+          if (desk != null && activeJob.type == JobType.transfer &&
+              (activeJob.err == 'cancel' || activeJob.err == 'skipped')) {
+            return BottomSheetBody(
+              leading: const Icon(Icons.info_outline),
+              title: activeJob.display(),
+              text: '可在传输中心查看',
+              onCanceled: () => jobTable.remove(activeJob),
+            );
+          }
           return BottomSheetBody(
             leading: Icon(Icons.check),
             title: "${translate("Successful")}!",
             text: activeJob.display(),
-            onCanceled: () => jobTable.clear(),
+            onCanceled: dismissFinished,
           );
         case JobState.error:
           return BottomSheetBody(
             leading: Icon(Icons.error),
             title: "${translate("Error")}!",
             text: "",
-            onCanceled: () => jobTable.clear(),
+            onCanceled: dismissFinished,
           );
         case JobState.none:
           break;
@@ -714,9 +746,10 @@ class _FileManagerPageState extends State<FileManagerPage> {
 
 class FileManagerView extends StatefulWidget {
   final FileController controller;
+  final TransferDesk? desk;
   final Rx<SelectMode> selectMode;
 
-  FileManagerView({required this.controller, required this.selectMode});
+  FileManagerView({required this.controller, required this.selectMode, this.desk});
 
   @override
   State<StatefulWidget> createState() => _FileManagerViewState();
@@ -740,6 +773,9 @@ class _FileManagerViewState extends State<FileManagerView> {
   @override
   Widget build(BuildContext context) {
     return Column(children: [
+      if (widget.desk != null)
+        Obx(() => TransferActions(desk: widget.desk!, local: isLocal,
+            selecting: widget.selectMode.value != SelectMode.none)),
       headTools(),
       Expanded(child: Obx(() {
         final entries = controller.directory.value.entries;
@@ -807,6 +843,11 @@ class _FileManagerViewState extends State<FileManagerView> {
                             icon: Icon(Icons.more_vert),
                             itemBuilder: (context) {
                               return [
+                                if (widget.desk != null && !entries[index].isDrive)
+                                  PopupMenuItem(
+                                    value: 'quick_share',
+                                    child: Text(isLocal ? '快传到远端' : '快传到手机'),
+                                  ),
                                 PopupMenuItem(
                                   child: Text(translate("Delete")),
                                   value: "delete",
@@ -831,7 +872,11 @@ class _FileManagerViewState extends State<FileManagerView> {
                               ];
                             },
                             onSelected: (v) {
-                              if (v == "delete") {
+                              if (v == 'quick_share' && widget.desk != null) {
+                                if (index < entries.length) {
+                                  shareEntry(context, widget.desk!, controller, entries[index]);
+                                }
+                              } else if (v == "delete") {
                                 final items = SelectedItems(isLocal: isLocal);
                                 items.add(entries[index]);
                                 controller.removeAction(items);

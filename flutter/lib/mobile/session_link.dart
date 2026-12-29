@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'adaptive_resolution.dart';
 import 'connection_insights.dart';
+import 'collaboration.dart';
 import 'link_tools.dart';
 
 class SessionLink {
@@ -8,6 +9,7 @@ class SessionLink {
       : trace = LinkTrace(device, SmartScene.parse(setting));
 
   final String peer;
+  final clips = SessionClips();
   final meter = LiveMeter();
   void Function(int, Rescue)? onTick;
   VoidCallback? onFlush;

@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_hbb/generated_bridge.dart';
+import 'package:flutter_hbb/mobile/pages/transfer_center.dart';
+import 'package:flutter_hbb/mobile/transfer_desk.dart';
 import 'package:flutter_hbb/models/file_model.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
@@ -11,6 +14,8 @@ import 'package:uuid/uuid.dart';
 final _sessionId = UuidValue('00000000-0000-0000-0000-000000000000');
 
 class _FakeFFI implements FFI {
+  @override
+  bool closed = false;
   @override
   String id = 'test-peer';
   @override
@@ -51,6 +56,36 @@ class _SentRead {
 }
 
 class _FileBinding extends Fake implements RustdeskImpl {
+  final options = <String, String>{};
+  final transfers = <String>[];
+  final cancelled = <int>[];
+
+  @override
+  String mainGetOptionSync({required String key, dynamic hint}) => '';
+  @override
+  String mainGetLocalOption({required String key, dynamic hint}) => options[key] ?? '';
+  @override
+  Future<void> mainSetLocalOption({required String key, required String value, dynamic hint}) async {
+    options[key] = value;
+  }
+  @override
+  Future<void> sessionCancelJob({required UuidValue sessionId, required int actId, dynamic hint}) async {
+    cancelled.add(actId);
+  }
+  @override
+  Future<String> sessionReadLocalDirSync({required UuidValue sessionId, required String path,
+    required bool showHidden, dynamic hint}) async => jsonEncode({
+      'id': 0, 'path': path, 'entries': [
+        for (final name in ['a.txt','b.txt'])
+          {'name': name, 'entry_type': 4, 'modified_time': 1, 'size': 100},
+      ]
+    });
+  @override
+  Future<void> sessionSendFiles({required UuidValue sessionId, required int actId,
+      required String path, required String to, required int fileNum,
+      required bool includeHidden, required bool isRemote, required bool isDir, dynamic hint}) async {
+    transfers.add(to);
+  }
   int _jobId = 0;
   final emptyDirsDispatch = Completer<void>();
 
@@ -108,6 +143,81 @@ class _DeletingController extends FileController {
 }
 
 void main() {
+  testWidgets('transfer centre cancels only one file, retries to the same folder and archives outcomes',
+      (tester) async {
+    final api = _FileBinding();
+    platformFFI.setBindingForTesting(api);
+    final owner = _FakeFFI();
+    final model = FileModel(WeakReference(owner));
+    final desk = TransferDesk(model, 'peer-1');
+    final source = model.localController;
+    source.directory.value.path = '/local';
+    model.remoteController.directory.value.path = '/dest';
+    expect(await source.refresh(), isTrue);
+    final selection = SelectedItems(isLocal: true);
+    for (final file in source.directory.value.entries) {
+      selection.add(file);
+    }
+    await desk.send(source, selection, model.remoteController.directoryData());
+    await tester.pump();
+    expect(api.transfers, ['/dest/a.txt', '/dest/b.txt']);
+    final cancelled = desk.jobs.values.first;
+    final failed = desk.jobs.values.last;
+    await desk.cancel(cancelled);
+    expect(api.cancelled, [cancelled.id]);
+    expect(transferStatus(cancelled), 'cancel');
+    expect(transferStatus(failed), 'active');
+    model.jobController.updateJobStatus(failed.id, error: 'offline');
+    expect(desk.canRetry(failed), isTrue);
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(MaterialApp(home: TransferCenter(desk: desk)));
+    await tester.pumpAndSettle();
+    expect(find.text('b.txt'), findsOneWidget);
+    expect(find.text('重试'), findsNWidgets(2));
+    expect(find.text('offline'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    model.remoteController.directory.value.path = '/different';
+    await expectLater(desk.retry(failed), throwsFormatException);
+    expect(api.transfers.length, 2);
+    model.remoteController.directory.value.path = '/dest';
+    await desk.retry(failed);
+    expect(api.transfers.last, '/dest/b.txt');
+    expect(api.transfers.length, 3);
+    expect(desk.canRetry(failed), isFalse);
+    await model.jobController.jobDone({'id':'${desk.jobs.values.last.id}','file_num':'0'});
+    await tester.pump();
+    desk.dispose();
+    await tester.pump();
+    final next = TransferDesk(model, 'peer-1');
+    expect(next.previous.map((r)=>r.result), ['ok','error','cancel']);
+    expect(next.previous.first.name, 'b.txt');
+    await next.clearHistory();
+    expect(next.previous, isEmpty);
+    next.dispose();
+    expect(owner.closed, isFalse);
+  });
+
+  test('remote folder favourites are scoped to one peer and removable', () async {
+    final api = _FileBinding();
+    platformFFI.setBindingForTesting(api);
+    final owner = _FakeFFI();
+    final model = FileModel(WeakReference(owner));
+    final a = TransferDesk(model, 'peer-1');
+    final b = TransferDesk(model, 'peer-2');
+    await a.toggleFolder(false, '/photos');
+    await a.toggleFolder(true, '/phone');
+    expect(a.folders(false), ['/photos']);
+    expect(b.folders(false), isEmpty);
+    expect(b.folders(true), ['/phone']);
+    await a.toggleFolder(false, '/photos');
+    expect(a.folders(false), isEmpty);
+    a.dispose();
+    b.dispose();
+  });
+
   for (final scenario in ['completion', 'reconnect', 'dispatch reconnect']) {
     testWidgets('SAF retry after $scenario', (tester) async {
       const path = '/@rustdesk/tree/grant/root';

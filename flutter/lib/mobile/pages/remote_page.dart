@@ -38,6 +38,7 @@ import '../widgets/session_link_sheet.dart';
 import '../widgets/precision_pad.dart';
 import '../widgets/touch_tools.dart';
 import '../widgets/peer_switch.dart';
+import '../widgets/text_shelf.dart';
 
 final initText = '1' * 1024;
 
@@ -766,6 +767,14 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                               onPressed: () => showSessionLink(context),
                             ),
                           if (isAndroid) ...[
+                            if (ffiModel.keyboard && !ffiModel.viewOnly &&
+                                ffiModel.permissions['clipboard'] != false)
+                              IconButton(tooltip: '剪贴板与常用文本', color: Colors.white,
+                                  icon: const Icon(Icons.content_paste_search),
+                                  onPressed: () {
+                                    _floatingKeys?.runner.stop();
+                                    showTextShelf(context);
+                                  }),
                             IconButton(tooltip: '触控与放大', color: Colors.white,
                                 icon: const Icon(Icons.zoom_in), onPressed: _touchOptions),
                             IconButton(tooltip: '切换设备', color: Colors.white,

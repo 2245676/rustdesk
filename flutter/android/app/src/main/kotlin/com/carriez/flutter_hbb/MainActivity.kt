@@ -430,6 +430,7 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 PICK_IMPORT_FILES -> {
+                    val photos = (call.arguments as? Map<*, *>)?.get("images") == true
                     if (pendingPicker != null) {
                         result.error("picker_in_progress", "Another document picker is already open", null)
                     } else {
@@ -438,7 +439,7 @@ class MainActivity : FlutterActivity() {
                             startActivityForResult(
                                 Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                                     addCategory(Intent.CATEGORY_OPENABLE)
-                                    type = "*/*"
+                                    type = if (photos) "image/*" else "*/*"
                                     putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                                 },
                                 REQ_IMPORT_FILES
