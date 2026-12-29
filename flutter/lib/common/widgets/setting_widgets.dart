@@ -2,6 +2,7 @@ import 'package:debounce_throttle/debounce_throttle.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
+import 'package:flutter_hbb/common/remote_text.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:get/get.dart';
@@ -138,7 +139,9 @@ customImageQualityWidget(
                 Expanded(
                     flex: 2,
                     child: Text(
-                      translate('FPS'),
+                      RemoteText.current == RemoteText.traditional
+                          ? RemoteText.traditional.fps
+                          : translate('FPS'),
                       style: const TextStyle(fontSize: 15),
                     ))
               ],

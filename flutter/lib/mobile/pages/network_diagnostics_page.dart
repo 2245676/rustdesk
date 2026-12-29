@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import '../../common/remote_text.dart';
 import 'package:flutter/services.dart';
 
 import '../../common.dart';
@@ -58,7 +59,7 @@ class _NetworkDiagnosticsPageState extends State<NetworkDiagnosticsPage> {
     final report =
         ['XNRemote · 网络诊断', ...diagnosticAdvice(_rows),
           for (final row in _rows) row.report].join('\n');
-    await Clipboard.setData(ClipboardData(text: report));
+    await Clipboard.setData(ClipboardData(text: RemoteText.current.metrics(report)));
     if (mounted) {
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('已复制报告，不包含地址、设备 ID 和公钥')));
@@ -67,6 +68,7 @@ class _NetworkDiagnosticsPageState extends State<NetworkDiagnosticsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final labels = RemoteText.current;
     final issues = _rows
         .where((e) =>
             e.state == CheckState.failed || e.state == CheckState.warning)
@@ -119,12 +121,12 @@ class _NetworkDiagnosticsPageState extends State<NetworkDiagnosticsPage> {
             subtitle: Text(diagnosticAdvice(_rows).join('\n\n')),
           )),
         if (!_busy)
-          for (final row in _rows) _checkTile(row),
+          for (final row in _rows) _checkTile(row, labels),
       ])),
     );
   }
 
-  Widget _checkTile(NetworkCheck row) {
+  Widget _checkTile(NetworkCheck row, RemoteText labels) {
     final (icon, color) = switch (row.state) {
       CheckState.ok => (Icons.check_circle_outline, Colors.teal),
       CheckState.info => (Icons.info_outline, Colors.blue),
@@ -136,6 +138,6 @@ class _NetworkDiagnosticsPageState extends State<NetworkDiagnosticsPage> {
         leading: Icon(icon, color: color),
         title: Text(row.name),
         subtitle: Text(row.detail),
-        trailing: row.ms == null ? null : Text('${row.ms} ms'));
+        trailing: row.ms == null ? null : Text('${row.ms} ${labels.ms}'));
   }
 }

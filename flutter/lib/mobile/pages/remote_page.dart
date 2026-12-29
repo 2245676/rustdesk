@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_hbb/common/remote_text.dart';
 import 'package:flutter_hbb/common/shared_state.dart';
 import 'package:flutter_hbb/common/widgets/toolbar.dart';
 import 'package:flutter_hbb/consts.dart';
@@ -724,7 +725,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     // The performance panel must be outside the raw mouse listener.
     return Stack(fit: StackFit.expand, children: [
       input,
-      LinkOverlay(link: link),
+      LinkOverlay(link: link, labels: RemoteText.current),
       if (_floatingKeys != null)
         ValueListenableBuilder<String?>(
           valueListenable: _floatingKeys!.runner.progress,
@@ -1320,7 +1321,7 @@ class _KeyHelpToolsState extends State<KeyHelpTools> {
 
   InputModel get inputModel => gFFI.inputModel;
 
-  Widget wrap(String text, void Function() onPressed,
+  Widget _keyButton(String text, void Function() onPressed,
       {bool? active, IconData? icon}) {
     return TextButton(
         style: TextButton.styleFrom(
@@ -1375,6 +1376,10 @@ class _KeyHelpToolsState extends State<KeyHelpTools> {
     final isMac = pi.platform == kPeerPlatformMacOS;
     final isWin = pi.platform == kPeerPlatformWindows;
     final isLinux = pi.platform == kPeerPlatformLinux;
+    final labels = RemoteText.current;
+    Widget wrap(String text, VoidCallback onPressed,
+            {bool? active, IconData? icon}) =>
+        _keyButton(labels.keyLabel(text), onPressed, active: active, icon: icon);
     final modifiers = <Widget>[
       wrap('Ctrl ', () {
         setState(() => inputModel.ctrl = !inputModel.ctrl);

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../common/remote_text.dart';
 import 'package:flutter/services.dart';
 
 import '../../common.dart';
@@ -133,6 +134,7 @@ class _SmartConnectionPageState extends State<SmartConnectionPage> {
   }
 
   Widget _performance(LinkSummary summary) {
+    final labels = RemoteText.current;
     final colors = Theme.of(context).colorScheme;
     return Card(
         child: Padding(
@@ -164,7 +166,7 @@ class _SmartConnectionPageState extends State<SmartConnectionPage> {
                               Text(
                                   item.$2 == null
                                       ? '—'
-                                      : '${item.$2}${item.$3}',
+                                      : labels.metrics('${item.$2}${item.$3}'),
                                   style: Theme.of(context)
                                       .textTheme
                                       .titleLarge
@@ -184,7 +186,7 @@ class _SmartConnectionPageState extends State<SmartConnectionPage> {
                           ? null
                           : () => _run(
                               () => Clipboard.setData(
-                                  ClipboardData(text: summary.report)),
+                                  ClipboardData(text: labels.metrics(summary.report))),
                               '已复制脱敏报告'),
                       icon: const Icon(Icons.copy, size: 18),
                       label: const Text('复制报告')),
@@ -208,6 +210,7 @@ class _SmartConnectionPageState extends State<SmartConnectionPage> {
 
   @override
   Widget build(BuildContext context) {
+    final labels = RemoteText.current;
     final rows = SmartStore.history
         .where((r) => _device == null || r.device == _device)
         .toList();
@@ -228,6 +231,7 @@ class _SmartConnectionPageState extends State<SmartConnectionPage> {
                           if (_device != null) ...[
                             Text('当前环境 · ${network.label}   推荐仅参考同类网络'),
                             ScenePanel(
+                                labels: labels,
                                 current: _current,
                                 quality: link?.trace.quality,
                                 recommendation: Recommendation.forPeer(
@@ -257,7 +261,7 @@ class _SmartConnectionPageState extends State<SmartConnectionPage> {
                   return Card(
                       child: ListTile(
                           title: Text(row.label),
-                          subtitle: Text(row.description),
+                          subtitle: Text(labels.metrics(row.description)),
                           trailing: Icon(row.interrupted
                               ? Icons.link_off
                               : row.connected

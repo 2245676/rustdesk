@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_hbb/common/remote_text.dart';
 import 'package:flutter_hbb/mobile/connection_insights.dart';
 import 'package:flutter_hbb/mobile/link_tools.dart';
 import 'package:flutter_hbb/mobile/profile_backup.dart';
@@ -221,13 +222,14 @@ void main() {
         home: Scaffold(
             body: Stack(fit: StackFit.expand, children: [
       GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => taps++),
-      LinkOverlay(link: link)
+      LinkOverlay(link: link, labels: RemoteText.simplified)
     ]))));
     expect(find.byIcon(Icons.close), findsNothing);
     link.meter.setPanel(true);
     await tester.pump();
     expect(find.textContaining('Wi-Fi · 直连 · H264'), findsOneWidget);
-    final line = find.textContaining('50 ms');
+    expect(find.textContaining('2千字节/秒'), findsOneWidget);
+    final line = find.textContaining('50 毫秒   28 帧/秒');
     final initial = tester.getCenter(line);
     await tester.drag(line, const Offset(45, 140));
     await tester.pump();

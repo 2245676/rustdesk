@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../common/remote_text.dart';
 
 import '../../common.dart';
 import '../../consts.dart';
@@ -92,10 +93,6 @@ class _LinkSheetState extends State<_LinkSheet> {
     }
   }
 
-  String _ms(int? ms) => ms == null ? '—' : '$ms ms';
-  String _span(int? end, int? start) =>
-      _ms(end == null || start == null || end < start ? null : end - start);
-
   Widget _line(String label, String value) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(children: [
@@ -106,6 +103,10 @@ class _LinkSheetState extends State<_LinkSheet> {
   @override
   Widget build(BuildContext context) {
     final monitor = gFFI.qualityMonitorModel;
+    final labels = RemoteText.current;
+    String milliseconds(int? ms) => ms == null ? '—' : '$ms ${labels.ms}';
+    String elapsed(int? end, int? start) =>
+        milliseconds(end == null || start == null || end < start ? null : end - start);
     return SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
@@ -131,25 +132,25 @@ class _LinkSheetState extends State<_LinkSheet> {
               _line(
                   '当前路径', link.channelMs == null ? '连接中' : '$route · $stream'),
               _line('网络环境', link.meter.network.label),
-              _line('本次接收', volume(link.meter.bytes)),
-              _line('往返延迟', _ms(link.delay)),
-              _line('延迟抖动（最近 20 次以内）', _ms(link.jitter)),
-              _line('接收速度', ready ? data.speed ?? '—' : '—'),
+              _line('本次接收', labels.metrics(volume(link.meter.bytes))),
+              _line('往返延迟', milliseconds(link.delay)),
+              _line('延迟抖动（最近 20 次以内）', milliseconds(link.jitter)),
+              _line('接收速度', ready ? labels.speedValue(data.speed ?? '—') : '—'),
               _line(
                   '目标码率',
                   ready && data.targetBitrate != null
-                      ? '${data.targetBitrate} kbps'
+                      ? labels.metrics('${data.targetBitrate} kbps')
                       : '—'),
               _line(
                   '编码 / 帧率',
                   ready
-                      ? '${data.codecFormat ?? '—'} · ${data.fps ?? '—'} FPS'
+                      ? labels.metrics('${data.codecFormat ?? '—'} · ${data.fps ?? '—'} FPS')
                       : '—'),
               const Divider(),
-              _line('第 ${link.attempts} 次连接 · 首帧总耗时', _ms(link.frameMs)),
-              _line('建立通道', _ms(link.channelMs)),
-              _line('登录（含等待确认）', _span(link.loginMs, link.channelMs)),
-              _line('登录后等待首帧', _span(link.frameMs, link.loginMs)),
+              _line('第 ${link.attempts} 次连接 · 首帧总耗时', milliseconds(link.frameMs)),
+              _line('建立通道', milliseconds(link.channelMs)),
+              _line('登录（含等待确认）', elapsed(link.loginMs, link.channelMs)),
+              _line('登录后等待首帧', elapsed(link.frameMs, link.loginMs)),
               const Divider(),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
@@ -217,7 +218,7 @@ class _LinkSheetState extends State<_LinkSheet> {
                     ? '请先在显示设置中选择均衡画质，手动设置优先'
                     : link.latencyFps == null
                         ? '根据延迟和抖动调整码率与帧率，记住这台设备的选择'
-                        : '自适应中 · 当前网络上限 ${link.latencyFps} FPS'),
+                        : labels.metrics('自适应中 · 当前网络上限 ${link.latencyFps} FPS')),
                 value: _lowLatency == true,
                 onChanged: _saving ||
                         _lowLatency == null ||

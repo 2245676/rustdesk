@@ -1,11 +1,13 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../../common/remote_text.dart';
 import '../link_tools.dart';
 import '../session_link.dart';
 
 class LinkOverlay extends StatefulWidget {
-  const LinkOverlay({super.key, required this.link});
+  const LinkOverlay({super.key, required this.link, required this.labels});
   final SessionLink link;
+  final RemoteText labels;
   @override
   State<LinkOverlay> createState() => _LinkOverlayState();
 }
@@ -73,13 +75,17 @@ class _LinkOverlayState extends State<LinkOverlay> {
                                                 children: [
                                                   Row(children: [
                                                     Expanded(
-                                                        child: Text(
-                                                            '${link.delay ?? "—"} ms   ${fps ?? "—"} FPS',
+                                                        child: FittedBox(
+                                                          alignment: Alignment.centerLeft,
+                                                          fit: BoxFit.scaleDown,
+                                                          child: Text(
+                                                            widget.labels.metrics(
+                                                                '${link.delay ?? "—"} ms   ${fps ?? "—"} FPS'),
                                                             style: const TextStyle(
                                                                 fontWeight:
                                                                     FontWeight
                                                                         .bold),
-                                                            maxLines: 1)),
+                                                            maxLines: 1))),
                                                     GestureDetector(
                                                         behavior:
                                                             HitTestBehavior
@@ -100,9 +106,11 @@ class _LinkOverlayState extends State<LinkOverlay> {
                                                     Text(
                                                         '${meter.network.label} · $path · ${link.trace.codec}',
                                                         maxLines: 1),
-                                                    Text(
-                                                        '↓ ${meter.speed} · ${volume(meter.bytes)}',
-                                                        maxLines: 1),
+                                                    FittedBox(
+                                                      fit: BoxFit.scaleDown,
+                                                      child: Text(
+                                                        '↓ ${widget.labels.speedValue(meter.speed)} · ${widget.labels.metrics(volume(meter.bytes))}',
+                                                        maxLines: 1)),
                                                     const SizedBox(height: 5),
                                                     CustomPaint(
                                                         size:

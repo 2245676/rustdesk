@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../common/remote_text.dart';
 import 'package:flutter/services.dart';
 import '../link_service.dart';
 import '../link_tools.dart';
@@ -55,6 +56,7 @@ class _UsagePageState extends State<UsagePage> {
   }
 
   Widget _content(BuildContext context) {
+    final labels = RemoteText.current;
     final now = DateTime.now();
     final total = book.total(now);
     final session = gFFI.ffiModel.androidSessionLink;
@@ -70,11 +72,11 @@ class _UsagePageState extends State<UsagePage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text('${UsageBook.month(now)} · 本月远控接收量'),
-                        Text(volume(total),
+                        Text(labels.metrics(volume(total)),
                             style: Theme.of(context).textTheme.headlineMedium),
                         const SizedBox(height: 6),
-                        Text(
-                            '今日 ${volume(book.today(now))}${session == null ? "" : "   ·   本次 ${volume(session.meter.bytes)}"}'),
+                        Text(labels.metrics(
+                            '今日 ${volume(book.today(now))}${session == null ? "" : "   ·   本次 ${volume(session.meter.bytes)}"}')),
                         if (book.limit > 0) ...[
                           const SizedBox(height: 10),
                           LinearProgressIndicator(
@@ -82,7 +84,7 @@ class _UsagePageState extends State<UsagePage> {
                                   .clamp(0, 1)
                                   .toDouble()),
                           Text(
-                              '${book.reached(now) ? "已达到" : "本月提醒值"} ${book.limit} MiB${book.deadline(now).isEmpty ? "" : " · 正在省流"}')
+                              '${book.reached(now) ? "已达到" : "本月提醒值"} ${book.limit} ${labels.mibUnit}${book.deadline(now).isEmpty ? "" : " · 正在省流"}')
                         ]
                       ]))),
           const Padding(
@@ -95,14 +97,15 @@ class _UsagePageState extends State<UsagePage> {
               keyboardType: TextInputType.number,
               inputFormatters: [FilteringTextInputFormatter.digitsOnly],
               decoration: InputDecoration(
-                  labelText: '每月提醒值（MiB）',
+                  labelText: '每月提醒值（${labels.mibUnit}）',
                   helperText: '设为 0 关闭提醒和自动省流',
                   errorText: error,
                   border: const OutlineInputBorder())),
           SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('达到提醒值后自动省流'),
-              subtitle: const Text('均衡画质最高 12 FPS，手动画质优先。下月自动恢复，不改设备场景。'),
+              subtitle: Text(labels.metrics(
+                  '均衡画质最高 12 FPS，手动画质优先。下月自动恢复，不改设备场景。')),
               value: auto,
               onChanged: busy ? null : (v) => setState(() => auto = v)),
           FilledButton(
@@ -112,7 +115,7 @@ class _UsagePageState extends State<UsagePage> {
               style: Theme.of(context).textTheme.titleMedium),
           if (book.days.isEmpty) const ListTile(title: Text('还没有远控接收记录')),
           for (final d in book.days)
-            ListTile(title: Text(d.key), trailing: Text(volume(d.value))),
+            ListTile(title: Text(d.key), trailing: Text(labels.metrics(volume(d.value)))),
         ])));
   }
 }

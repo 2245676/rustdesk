@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../common/remote_text.dart';
 
 import '../connection_insights.dart';
 
@@ -8,7 +9,9 @@ class ScenePanel extends StatelessWidget {
       required this.current,
       required this.recommendation,
       required this.choose,
+      this.labels = RemoteText.original,
       this.quality});
+  final RemoteText labels;
   final String current;
   final Recommendation recommendation;
   final ValueChanged<String?>? choose;
@@ -36,7 +39,7 @@ class ScenePanel extends StatelessWidget {
                             .titleLarge
                             ?.copyWith(color: colors.onPrimaryContainer)),
                     const SizedBox(height: 8),
-                    Text(recommendation.reason,
+                    Text(labels.metrics(recommendation.reason),
                         style: TextStyle(color: colors.onPrimaryContainer)),
                     const SizedBox(height: 12),
                     Wrap(spacing: 8, runSpacing: 6, children: [
@@ -80,7 +83,7 @@ class ScenePanel extends StatelessWidget {
                 Icons.data_saver_on
               ][scene.index]),
               title: Text(scene.label),
-              subtitle: Text(scene.detail),
+              subtitle: Text(labels.metrics(scene.detail)),
               selected: active == scene && !auto,
               trailing: active == scene && !auto
                   ? const Icon(Icons.check_circle)

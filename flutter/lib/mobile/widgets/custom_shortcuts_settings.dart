@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
+import 'package:flutter_hbb/common/remote_text.dart';
 
 import 'custom_shortcuts.dart';
 import '../timed_shortcuts.dart';
@@ -195,33 +196,33 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
   late CustomShortcutType _type;
   late String _icon;
   late bool _visible;
-  static const _icons = [
-    'keyboard',
-    'left',
-    'up',
-    'down',
-    'right',
-    'enter',
-    'copy',
-    'paste',
-    'cut',
-    'undo',
-    'redo',
-    'save',
-    'search',
-    'terminal',
-    'text',
-    'bolt',
-    'refresh',
-    'home',
-    'back',
-    'delete',
-    'folder',
-    'settings',
-    'play',
-    'pause',
-    'star',
-  ];
+  static const _icons = {
+    'keyboard': ('键盘', '鍵盤'),
+    'left': ('向左', '向左'),
+    'up': ('向上', '向上'),
+    'down': ('向下', '向下'),
+    'right': ('向右', '向右'),
+    'enter': ('回车', '輸入'),
+    'copy': ('复制', '複製'),
+    'paste': ('粘贴', '貼上'),
+    'cut': ('剪切', '剪下'),
+    'undo': ('撤销', '復原'),
+    'redo': ('重做', '重做'),
+    'save': ('保存', '儲存'),
+    'search': ('搜索', '搜尋'),
+    'terminal': ('终端', '終端機'),
+    'text': ('文本', '文字'),
+    'bolt': ('闪电', '閃電'),
+    'refresh': ('刷新', '重新整理'),
+    'home': ('主页', '首頁'),
+    'back': ('返回', '返回'),
+    'delete': ('删除', '刪除'),
+    'folder': ('文件夹', '資料夾'),
+    'settings': ('设置', '設定'),
+    'play': ('播放', '播放'),
+    'pause': ('暂停', '暫停'),
+    'star': ('星标', '星號'),
+  };
 
   @override
   void initState() {
@@ -255,7 +256,9 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) {
+    final language = RemoteText.current;
+    return AlertDialog(
         title: Text(widget.shortcut == null ? '添加快捷键' : '编辑快捷键'),
         content: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -290,13 +293,17 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
             DropdownButtonFormField<String>(
               value: _icon,
               decoration: const InputDecoration(labelText: '图标'),
-              items: _icons
+              items: _icons.keys
                   .map((e) => DropdownMenuItem(
                       value: e,
                       child: Row(children: [
                         Icon(customShortcutIcon(e)),
                         const SizedBox(width: 8),
-                        Text(e)
+                        Text(switch (language) {
+                          RemoteText.simplified => _icons[e]!.$1,
+                          RemoteText.traditional => _icons[e]!.$2,
+                          RemoteText.original => e,
+                        })
                       ])))
                   .toList(),
               onChanged: (value) => setState(() => _icon = value!),
@@ -338,4 +345,5 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
           ),
         ],
       );
+  }
 }
