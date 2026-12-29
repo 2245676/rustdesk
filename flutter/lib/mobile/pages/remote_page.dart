@@ -725,7 +725,14 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     // The performance panel must be outside the raw mouse listener.
     return Stack(fit: StackFit.expand, children: [
       input,
-      LinkOverlay(link: link, labels: RemoteText.current),
+      ChangeNotifierProvider.value(
+        value: gFFI.qualityMonitorModel,
+        child: Selector<QualityMonitorModel, bool>(
+          selector: (_, monitor) => monitor.show,
+          builder: (_, visible, __) => LinkOverlay(link: link,
+              labels: RemoteText.current, monitorVisible: visible),
+        ),
+      ),
       if (_floatingKeys != null)
         ValueListenableBuilder<String?>(
           valueListenable: _floatingKeys!.runner.progress,
@@ -972,7 +979,15 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     return Stack(children: [
       Positioned.fill(child: link == null ? body : Listener(
         onPointerDown: (_) => link.interaction(), child: body)),
-      _floatingKeys?.withToolbar(toolbar) ?? toolbar,
+      if (_floatingKeys != null && link != null)
+        _floatingKeys!.withToolbar(toolbar, AnimatedBuilder(
+          animation: Listenable.merge([_tools, link.meter]),
+          child: QualityMonitor(gFFI.qualityMonitorModel),
+          builder: (_, child) => MobileMonitor(
+              lower: _tools.lens != 0 || link.meter.show, child: child!),
+        ))
+      else
+        toolbar,
       if (showCursorPaint) CursorPaint(widget.id),
       if (link != null)
         Positioned.fill(child: AnimatedBuilder(animation: _tools, builder: (_, __) {
@@ -1032,11 +1047,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         child: Stack(children: () {
           final paints = [
             ImagePaint(ffiModel: gFFI.ffiModel),
-            Positioned(
-              top: 10,
-              right: 10,
-              child: QualityMonitor(gFFI.qualityMonitorModel),
-            ),
+            if (_floatingKeys == null || gFFI.ffiModel.androidSessionLink == null)
+              Positioned(
+                top: 10,
+                right: 10,
+                child: QualityMonitor(gFFI.qualityMonitorModel),
+              ),
             SizedBox(
               width: 0,
               height: 0,

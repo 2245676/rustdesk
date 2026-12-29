@@ -103,7 +103,9 @@ class _CustomShortcutSettingsPageState
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) {
+    final labels = RemoteText.current;
+    return Scaffold(
         appBar: AppBar(
           title: const Text('自定义快捷键'),
           actions: [
@@ -136,7 +138,8 @@ class _CustomShortcutSettingsPageState
                     key: ValueKey('${item.name}-$index'),
                     leading: Icon(customShortcutIcon(item.icon)),
                     title: Text(item.name),
-                    subtitle: Text('${_typeName(item.type)} · ${item.value}'),
+                    subtitle: Text('${_typeName(item.type)} · '
+                        '${item.type == CustomShortcutType.text ? item.value : labels.shortcut(item.value)}'),
                     onTap: () => _edit(item, index),
                     trailing: SizedBox(
                       width: 136,
@@ -168,6 +171,7 @@ class _CustomShortcutSettingsPageState
                 },
               ),
       );
+  }
 }
 
 String _typeName(CustomShortcutType type) {

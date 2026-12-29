@@ -8,6 +8,7 @@ import 'package:get/get.dart';
 import 'package:toggle_switch/toggle_switch.dart';
 
 import '../../common.dart';
+import '../../common/remote_text.dart';
 import '../../common/widgets/dialog.dart';
 import '../../consts.dart';
 import '../../utils/android_documents.dart';
@@ -677,7 +678,7 @@ class _FileManagerPageState extends State<FileManagerPage> {
           return BottomSheetBody(
             leading: CircularProgressIndicator(),
             title: translate("Waiting"),
-            text: "${readableFileSize(activeJob.speed)}/s",
+            text: RemoteText.current.fileRate(readableFileSize(activeJob.speed)),
             onCanceled: () {
               if (desk != null && activeJob.type == JobType.transfer) {
                 desk!.cancel(activeJob).catchError((_) => showToast('无法取消传输'));
@@ -772,6 +773,7 @@ class _FileManagerViewState extends State<FileManagerView> {
 
   @override
   Widget build(BuildContext context) {
+    final labels = RemoteText.current;
     return Column(children: [
       if (widget.desk != null)
         Obx(() => TransferActions(desk: widget.desk!, local: isLocal,
@@ -792,7 +794,7 @@ class _FileManagerViewState extends State<FileManagerView> {
             }
 
             final sizeStr = entries[index].isFile
-                ? readableFileSize(entries[index].size.toDouble())
+                ? labels.metrics(readableFileSize(entries[index].size.toDouble()))
                 : "";
 
             final showCheckBox = () {

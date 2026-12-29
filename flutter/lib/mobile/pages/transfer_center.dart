@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../common.dart';
+import '../../common/remote_text.dart';
 import '../../models/file_model.dart';
 import '../collaboration.dart';
 import '../transfer_desk.dart';
@@ -51,7 +52,7 @@ class _TransferCenterState extends State<TransferCenter> {
     }
   }
 
-  Widget row(JobProgress job) {
+  Widget row(JobProgress job, RemoteText labels) {
     final state = transferStatus(job);
     final running = state == 'active';
     final retry = desk.canRetry(job);
@@ -88,7 +89,7 @@ class _TransferCenterState extends State<TransferCenter> {
                           child: const Text('继续'))
                   ]),
                   Text(
-                      '${job.isRemoteToLocal ? "接收" : "发送"} · $status · ${readableFileSize(job.totalSize.toDouble())}'),
+                      '${job.isRemoteToLocal ? "接收" : "发送"} · $status · ${labels.metrics(readableFileSize(job.totalSize.toDouble()))}'),
                   if (running) ...[
                     const SizedBox(height: 8),
                     LinearProgressIndicator(
@@ -97,7 +98,7 @@ class _TransferCenterState extends State<TransferCenter> {
                             : null),
                     const SizedBox(height: 4),
                     Text(
-                        '${readableFileSize(job.finishedSize.toDouble())} · ${readableFileSize(job.speed)}/s')
+                        '${labels.metrics(readableFileSize(job.finishedSize.toDouble()))} · ${labels.fileRate(readableFileSize(job.speed))}')
                   ],
                   if (state == 'error')
                     Text(job.err,
@@ -109,7 +110,9 @@ class _TransferCenterState extends State<TransferCenter> {
   }
 
   @override
-  Widget build(BuildContext context) => DefaultTabController(
+  Widget build(BuildContext context) {
+    final labels = RemoteText.current;
+    return DefaultTabController(
       length: 2,
       child: Scaffold(
           appBar: AppBar(
@@ -127,7 +130,7 @@ class _TransferCenterState extends State<TransferCenter> {
                           : ListView.builder(
                               padding: const EdgeInsets.all(12),
                               itemCount: jobs.length,
-                              itemBuilder: (_, i) => row(jobs[i])),
+                              itemBuilder: (_, i) => row(jobs[i], labels)),
                       ListView(padding: const EdgeInsets.all(14), children: [
                         const Text(
                             '本次会话结束时归档。按设备在本机保留最近 100 条文件名、方向、大小、时间和结果，不保存内容。'),
@@ -156,8 +159,9 @@ class _TransferCenterState extends State<TransferCenter> {
                               title: Text(entry.name,
                                   maxLines: 2, overflow: TextOverflow.ellipsis),
                               subtitle: Text(
-                                  '${entry.time.toString().substring(0, 16)} · ${readableFileSize(entry.size.toDouble())} · ${TransferReceipt.labels[entry.result]}'))
+                                  '${entry.time.toString().substring(0, 16)} · ${labels.metrics(readableFileSize(entry.size.toDouble()))} · ${TransferReceipt.labels[entry.result]}'))
                       ])
                     ]);
                   }))));
+  }
 }

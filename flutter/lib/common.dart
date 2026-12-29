@@ -2625,6 +2625,9 @@ connect(BuildContext context, String id,
   }
   id = id.replaceAll(' ', '');
   final oldId = id;
+  final networkLookup = isAndroid && !isFileTransfer && !isViewCamera && !isTerminal
+      ? RemotePage.networkType()
+      : null;
   id = await bind.mainHandleRelayId(id: id);
   forceRelay = id != oldId || forceRelay;
   assert(!(isFileTransfer && isTcpTunneling && isRDP),
@@ -2744,7 +2747,7 @@ connect(BuildContext context, String id,
           ),
         );
       } else {
-        final network = isAndroid ? await RemotePage.networkType() : null;
+        final network = networkLookup == null ? null : await networkLookup;
         if (!context.mounted) return;
         Navigator.push(
           context,

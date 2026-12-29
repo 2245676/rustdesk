@@ -261,7 +261,8 @@ class _SmartConnectionPageState extends State<SmartConnectionPage> {
                   return Card(
                       child: ListTile(
                           title: Text(row.label),
-                          subtitle: Text(labels.metrics(row.description)),
+                          subtitle: Text(labels.metrics(row.description,
+                              keepTogether: true)),
                           trailing: Icon(row.interrupted
                               ? Icons.link_off
                               : row.connected

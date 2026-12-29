@@ -141,8 +141,10 @@ class PeerFloatingKeys {
         );
       });
 
-  Widget withToolbar(Widget toolbar) => Positioned.fill(
-      child: FloatingKeyViewport(toolbar: toolbar, layer: _layer()));
+  Widget withToolbar(Widget toolbar, Widget monitor) => Positioned.fill(
+      child: FloatingKeyViewport(
+          toolbar: toolbar,
+          layer: Stack(fit: StackFit.expand, children: [monitor, _layer()])));
 
   Widget _layer() => Obx(() {
         final config = layouts.value;

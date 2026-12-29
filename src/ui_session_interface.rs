@@ -926,6 +926,26 @@ impl<T: InvokeUiSession> Session<T> {
         shift: bool,
         command: bool,
     ) {
+        #[cfg(target_os = "android")]
+        if press && !alt && !ctrl && !shift && !command {
+            if let Some(scan) = crate::client::navigation_scan(name) {
+                let platform = self.peer_platform();
+                if platform == crate::PLATFORM_WINDOWS
+                    && is_keyboard_mode_supported(
+                        &KeyboardMode::Map,
+                        self.get_peer_version(),
+                        &platform,
+                    )
+                {
+                    let mut event = KeyEvent::new();
+                    event.mode = KeyboardMode::Map.into();
+                    event.set_chr(scan);
+                    event.press = true;
+                    self.send_key_event(&event);
+                    return;
+                }
+            }
+        }
         let chars: Vec<char> = name.chars().collect();
         if chars.len() == 1 {
             let key = Key::_Raw(chars[0] as _);

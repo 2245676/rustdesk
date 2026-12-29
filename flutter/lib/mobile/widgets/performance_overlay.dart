@@ -4,8 +4,36 @@ import '../../common/remote_text.dart';
 import '../link_tools.dart';
 import '../session_link.dart';
 
+// Keep the monitor below the keyboard row and reserve its bottom corner while
+// either of the two tools that normally use the top corners is open.
+const _monitorSpace = 160.0;
+
+class MobileMonitor extends StatelessWidget {
+  const MobileMonitor({super.key, required this.child, required this.lower});
+  final Widget child;
+  final bool lower;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (_, box) {
+        final height = lower ? math.min(_monitorSpace, box.maxHeight / 2)
+            : _monitorSpace;
+        return IgnorePointer(
+            child: Align(
+                alignment: lower ? Alignment.bottomRight : Alignment.topRight,
+                child: ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: height),
+                    child: Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: SizedBox(width: 200, child: child))))));
+      });
+}
+
 class LinkOverlay extends StatefulWidget {
-  const LinkOverlay({super.key, required this.link, required this.labels});
+  const LinkOverlay({super.key, required this.link, required this.labels,
+      this.monitorVisible = false});
+  final bool monitorVisible;
   final SessionLink link;
   final RemoteText labels;
   @override
@@ -30,7 +58,7 @@ class _LinkOverlayState extends State<LinkOverlay> {
               : link.trace.direct!
                   ? '直连'
                   : '中继';
-          return SafeArea(child: LayoutBuilder(builder: (context, box) {
+          final panel = LayoutBuilder(builder: (context, box) {
             final width = math.min(box.maxWidth, compact ? 164.0 : 222.0);
             final small = compact || box.maxHeight < 144;
             return Align(
@@ -136,6 +164,13 @@ class _LinkOverlayState extends State<LinkOverlay> {
                                                           maxLines: 2)
                                                   ]
                                                 ])))))))));
+          });
+          if (!widget.monitorVisible) return SafeArea(child: panel);
+          return SafeArea(child: LayoutBuilder(builder: (context, area) {
+            final inset = area.maxWidth >= 442
+                ? const EdgeInsets.only(right: 216)
+                : EdgeInsets.only(bottom: math.min(_monitorSpace, area.maxHeight / 2));
+            return Padding(padding: inset, child: panel);
           }));
         });
   }

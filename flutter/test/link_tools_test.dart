@@ -8,8 +8,32 @@ import 'package:flutter_hbb/mobile/profile_backup.dart';
 import 'package:flutter_hbb/mobile/session_link.dart';
 import 'package:flutter_hbb/mobile/widgets/floating_keys.dart';
 import 'package:flutter_hbb/mobile/widgets/performance_overlay.dart';
+import 'package:flutter_hbb/mobile/widgets/touch_tools.dart';
 
 void main() {
+  testWidgets('monitor clears the keyboard, magnifier and performance panel',
+      (tester) async {
+    final link = SessionLink()..meter.setPanel(true);
+    for (final size in [const Size(320, 568), const Size(640, 254)]) {
+      await tester.pumpWidget(MaterialApp(home: Center(child: SizedBox(
+          width: size.width, height: size.height, child: Stack(children: [
+            const FloatingKeyViewport(
+              toolbar: SizedBox(height: 110, child: Text('辅助键盘')),
+              layer: MobileMonitor(lower: true, child: SizedBox(key: ValueKey('readings'), height: 140,
+                  child: Text('质量监测')))),
+            const CursorLens(point: Offset(60, 230), factor: 2),
+            LinkOverlay(link: link, labels: RemoteText.simplified, monitorVisible: true)
+          ])))));
+      final monitor = tester.getRect(find.byKey(const ValueKey('readings')));
+      expect(monitor.top, greaterThan(tester.getRect(find.text('辅助键盘')).bottom));
+      expect(monitor.overlaps(tester.getRect(find.byType(RawMagnifier))), isFalse);
+      await tester.drag(find.textContaining('帧/秒'), Offset(size.width, size.height));
+      await tester.pump();
+      expect(monitor.overlaps(tester.getRect(find.byIcon(Icons.close))), isFalse);
+      expect(tester.takeException(), isNull);
+    }
+  });
+
   final device = deviceKey('test.invalid', 'test');
   test(
       'different transports learn separate choices, mixed connections cannot train either one',

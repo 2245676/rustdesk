@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_hbb/common/remote_text.dart';
 import 'package:flutter_hbb/common/widgets/overlay.dart';
 import 'package:flutter_hbb/generated_bridge.dart';
@@ -25,6 +26,36 @@ class _Binding extends Fake implements RustdeskImpl {
 class _Owner extends Fake implements FFI {}
 
 void main() {
+  test(
+      'Chinese menu, transfer sizes and key previews keep machine values separate',
+      () {
+    const cn = RemoteText.simplified;
+    expect(cn.beta, '测试版');
+    expect(cn.metrics('87.89 KB'), '87.89 千字节');
+    expect(cn.fileRate('3.00 MB'), '3.00 兆字节/秒');
+    expect(cn.shortcut('VK_ENTER; WAIT 300; VK_LEFT'), '回车; WAIT 300; 向左');
+    expect(RemoteText.traditional.shortcut('VK_RIGHT'), '向右');
+    expect(RemoteText.original.shortcut('VK_UP'), 'VK_UP');
+    expect(RemoteText.original.fileRate('2.00 KB'), '2.00 KB/s');
+  });
+
+  testWidgets('a first-frame measurement wraps as one unit on a narrow screen',
+      (tester) async {
+    const cn = RemoteText.simplified;
+    final label = cn.metrics('首帧 2555 ms', keepTogether: true);
+    await tester.pumpWidget(MaterialApp(
+        home: Center(
+            child: SizedBox(
+                width: 116,
+                child: Text(label, style: const TextStyle(fontSize: 14))))));
+    final paragraph =
+        tester.renderObject<RenderParagraph>(find.byType(RichText).last);
+    final boxes = paragraph.getBoxesForSelection(TextSelection(
+        baseOffset: label.indexOf('2555'), extentOffset: label.length));
+    expect(boxes.map((box) => box.top).toSet(), hasLength(1));
+    expect(cn.metrics('首帧 2555 ms'), '首帧 2555 毫秒');
+  });
+
   test('remote keyboard names and usage are display-only translations', () {
     expect(RemoteText.simplified.keyLabel('Ctrl+C'), '复制');
     expect(RemoteText.simplified.keyLabel('Home'), '行首');

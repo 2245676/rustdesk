@@ -10,6 +10,7 @@ import 'package:get/get.dart';
 import 'package:provider/provider.dart';
 
 import '../../common.dart';
+import '../remote_text.dart';
 import '../../mobile/pages/smart_connection_page.dart';
 import '../../common/formatter/id_formatter.dart';
 import '../../models/peer_model.dart';
@@ -660,7 +661,7 @@ abstract class BasePeerCard extends StatelessWidget {
         _connectCommonAction(
           context,
           isTerminal || isTerminalRunAsAdmin
-              ? '${translate(title)} (beta)'
+              ? '${translate(title)} (${RemoteText.current.beta})'
               : translate(title),
           isFileTransfer: isFileTransfer,
           isViewCamera: isViewCamera,
@@ -727,7 +728,7 @@ abstract class BasePeerCard extends StatelessWidget {
   MenuEntryBase<String> _terminalAction(BuildContext context) {
     return _connectCommonAction(
       context,
-      '${translate('Terminal')} (beta)',
+      '${translate('Terminal')} (${RemoteText.current.beta})',
       isTerminal: true,
     );
   }
@@ -736,7 +737,7 @@ abstract class BasePeerCard extends StatelessWidget {
   MenuEntryBase<String> _terminalRunAsAdminAction(BuildContext context) {
     return _connectCommonAction(
       context,
-      '${translate('Terminal (Run as administrator)')} (beta)',
+      '${translate('Terminal (Run as administrator)')} (${RemoteText.current.beta})',
       isTerminalRunAsAdmin: true,
     );
   }

@@ -38,10 +38,16 @@ enum RemoteText {
           ? '百萬位元組'
           : '兆字节';
 
-  static final _unit = RegExp(r'(\d|—) (ms|FPS|kbps|B|KiB|MiB|GiB)\b');
+  String get beta => switch (this) {
+        simplified => '测试版',
+        traditional => '測試版',
+        original => 'beta',
+      };
+
+  static final _unit = RegExp(r'(\d|—) (ms|FPS|kbps|B|Ki?B|Mi?B|Gi?B)\b');
 
   // Only for XN's own metric strings, never for user labels or remote input.
-  String metrics(String text) {
+  String metrics(String text, {bool keepTogether = false}) {
     if (this == original) return text;
     return text.replaceAllMapped(_unit, (match) {
       final unit = switch (match[2]) {
@@ -49,12 +55,54 @@ enum RemoteText {
         'FPS' => this == traditional ? '影格/秒' : '帧/秒',
         'kbps' => rateUnit,
         'B' => this == traditional ? '位元組' : '字节',
-        'KiB' => this == traditional ? '千位元組' : '千字节',
-        'MiB' => mibUnit,
-        'GiB' => this == traditional ? '吉位元組' : '吉字节',
-        _ => match[2],
+        'KB' || 'KiB' => this == traditional ? '千位元組' : '千字节',
+        'MB' || 'MiB' => mibUnit,
+        'GB' || 'GiB' => this == traditional ? '吉位元組' : '吉字节',
+        _ => match[2]!,
       };
+      if (keepTogether) {
+        return '${match[1]}\u00a0${unit.split('').join('\u2060')}';
+      }
       return '${match[1]} $unit';
+    });
+  }
+
+  String fileRate(String size) =>
+      this == original ? '$size/s' : '${metrics(size)}/秒';
+
+  String shortcut(String value) {
+    if (this == original) return value;
+    return value.replaceAllMapped(
+        RegExp(r'\bVK_([A-Z0-9_]+)\b', caseSensitive: false), (match) {
+      final code = match[1]!.toUpperCase();
+      final key = const {
+        'LEFT': 'Left',
+        'RIGHT': 'Right',
+        'UP': 'Up',
+        'DOWN': 'Down',
+        'ENTER': 'Enter',
+        'RETURN': 'Enter',
+        'ESCAPE': 'Esc',
+        'ESC': 'Esc',
+        'PRIOR': 'PgUp',
+        'NEXT': 'PgDn',
+        'HOME': 'Home',
+        'END': 'End',
+        'DELETE': 'Del',
+        'INSERT': 'Ins',
+        'TAB': 'Tab',
+        'BACK': 'Backspace',
+        'SPACE': 'Space',
+        'SNAPSHOT': 'PrtScr',
+        'SCROLL': 'ScrollLock',
+        'PAUSE': 'Pause',
+        'CONTROL': 'Ctrl',
+        'SHIFT': 'Shift',
+      }[code];
+      if (key != null) return keyLabel(key);
+      return RegExp(r'^([A-Z0-9]|F([1-9]|1[0-9]|2[0-4]))$').hasMatch(code)
+          ? code
+          : match[0]!;
     });
   }
 
@@ -80,6 +128,12 @@ enum RemoteText {
       'Pause': ('暂停', '暫停'),
       'Menu': ('菜单', '選單'),
       'Enter': ('回车', '輸入'),
+      'Left': ('向左', '向左'),
+      'Right': ('向右', '向右'),
+      'Up': ('向上', '向上'),
+      'Down': ('向下', '向下'),
+      'Space': ('空格', '空白'),
+      'Backspace': ('退格', '退格'),
       'Ctrl+C': ('复制', '複製'),
       'Cmd+C': ('复制', '複製'),
       'Ctrl+V': ('粘贴', '貼上'),

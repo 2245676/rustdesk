@@ -4,6 +4,24 @@ pub fn preference_ms(setup_ms: u64) -> u64 {
     (600 + 4 * setup_ms.min(500)).clamp(900, 2500)
 }
 
+// Dedicated Windows navigation keys have an E0 prefix. Legacy events instead
+// make the Windows peer switch Num Lock off and back on for each key edge.
+pub(crate) fn navigation_scan(name: &str) -> Option<u32> {
+    Some(match name {
+        "VK_HOME" => 0xe047,
+        "VK_UP" => 0xe048,
+        "VK_PRIOR" => 0xe049,
+        "VK_LEFT" => 0xe04b,
+        "VK_RIGHT" => 0xe04d,
+        "VK_END" => 0xe04f,
+        "VK_DOWN" => 0xe050,
+        "VK_NEXT" => 0xe051,
+        "VK_INSERT" => 0xe052,
+        "VK_DELETE" => 0xe053,
+        _ => return None,
+    })
+}
+
 #[derive(Default)]
 pub struct FrameBudget {
     previous: Option<u32>,
@@ -322,6 +340,17 @@ mod tests {
             budget.applied = Some(budget.profile());
         }
         assert_eq!(budget.profile().fps, 30);
+    }
+
+    #[test]
+    fn navigation_uses_the_extended_cluster_only() {
+        assert_eq!(navigation_scan("VK_UP"), Some(0xe048));
+        assert_eq!(navigation_scan("VK_LEFT"), Some(0xe04b));
+        assert_eq!(navigation_scan("VK_DOWN"), Some(0xe050));
+        assert_eq!(navigation_scan("VK_RIGHT"), Some(0xe04d));
+        assert_eq!(navigation_scan("VK_NUMPAD8"), None);
+        assert_eq!(navigation_scan("VK_NUMLOCK"), None);
+        assert_eq!(navigation_scan("VK_ENTER"), None);
     }
 
     #[test]

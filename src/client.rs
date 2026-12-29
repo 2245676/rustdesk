@@ -104,6 +104,8 @@ mod audio_playback_recovery;
 mod audio_state_tests;
 #[cfg(any(target_os = "android", test))]
 mod android_link;
+#[cfg(target_os = "android")]
+pub(crate) use android_link::navigation_scan;
 pub mod file_trait;
 pub mod helper;
 pub mod io_loop;
@@ -715,10 +717,12 @@ impl Client {
         webrtc: WebRTCStream,
         peer: String,
         session_key: String,
+        conn_type: ConnType,
     ) -> oneshot::Sender<()> {
         let (stop_tx, mut stop_rx) = oneshot::channel::<()>();
         tokio::spawn(async move {
             let mut pending_resend: Vec<(Instant, RendezvousMessage)> = Vec::new();
+            let mut ready_candidate: Option<String> = None;
             loop {
                 match stop_rx.try_recv() {
                     Ok(_) | Err(tokio::sync::oneshot::error::TryRecvError::Closed) => break,
@@ -727,7 +731,7 @@ impl Client {
 
                 if let Some(rx) = local_ice_rx.as_mut() {
                     loop {
-                        match rx.try_recv() {
+                        match ready_candidate.take().map_or_else(|| rx.try_recv(), Ok) {
                             Ok(candidate) => {
                                 let mut msg = RendezvousMessage::new();
                                 msg.set_ice_candidate(IceCandidate {
@@ -787,7 +791,29 @@ impl Client {
                 // rendezvous server closes the punch connection after the response, and an
                 // unrecognized-message server closes it on the first candidate we send. Without
                 // this, the collapsed None-on-EOF made the loop hot-spin a core until stop.
-                match timeout(100, socket.next()).await {
+                let incoming = timeout(100, socket.next());
+                let incoming = if cfg!(target_os = "android") && conn_type == ConnType::DEFAULT_CONN {
+                    if let Some(rx) = local_ice_rx.as_mut() {
+                        // Wake on newly gathered candidates instead of letting a quiet
+                        // signaling socket hold them until the next 100 ms poll.
+                        tokio::select! {
+                            _ = &mut stop_rx => break,
+                            result = incoming => result,
+                            candidate = rx.recv() => {
+                                ready_candidate = candidate;
+                                if ready_candidate.is_none() {
+                                    local_ice_rx = None;
+                                }
+                                continue;
+                            }
+                        }
+                    } else {
+                        incoming.await
+                    }
+                } else {
+                    incoming.await
+                };
+                match incoming {
                     Err(_) => {}
                     Ok(None) => break,
                     Ok(Some(Ok(bytes))) => {
@@ -1164,6 +1190,7 @@ impl Client {
                                         webrtc.clone(),
                                         peer.clone(),
                                         session_key,
+                                        conn_type,
                                     ));
                                     webrtc_for_connect = Some(webrtc);
                                 }
@@ -1379,6 +1406,7 @@ impl Client {
                         webrtc.clone(),
                         peer.clone(),
                         session_key,
+                        conn_type,
                     ));
                     webrtc_for_connect = Some(webrtc);
                 } else {
