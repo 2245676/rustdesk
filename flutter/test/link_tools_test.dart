@@ -153,6 +153,21 @@ void main() {
     expect(tick(86, n: 0), Rescue.refresh);
   });
 
+  test('background ticks preserve pending refresh and reconnect advice', () {
+    final watch = VideoWatch()..input(0);
+    Rescue tick(int s, {bool foreground = true, bool video = false}) =>
+        watch.tick(s * 1000,
+            first: true, video: video, bytes: 1024, foreground: foreground);
+    expect(tick(6, foreground: false), Rescue.none);
+    expect(tick(13), Rescue.refresh);
+    expect(tick(19, foreground: false), Rescue.none);
+    expect(tick(20), Rescue.suggest);
+    expect(tick(21, foreground: false, video: true), Rescue.none);
+    watch.input(21000);
+    expect(tick(27), Rescue.none);
+    expect(tick(28), Rescue.refresh);
+  });
+
   Map<String, dynamic> backup() {
     final layouts = FloatingLayouts()..enabled = true;
     layouts.keys(Orientation.landscape).add(FloatingKeySpec(

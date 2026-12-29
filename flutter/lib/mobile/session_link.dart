@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'adaptive_resolution.dart';
 import 'connection_insights.dart';
 import 'collaboration.dart';
@@ -45,6 +46,13 @@ class SessionLink {
     trace.video(event['codec_format'], event['fps'], display);
     final decoded = int.tryParse(event['decode_us']?.toString() ?? '');
     decodeUs = decoded != null && decoded > 0 ? decoded : null;
+    final hardware = event['decode_hardware']?.toString();
+    if (decodeUs != null && (hardware == 'true' || hardware == 'false')) {
+      decoder = hardware == 'true' ? '硬件解码' : '软件解码';
+      decodedSize = event['decode_size']?.toString() ?? '';
+    }
+    copyUs = _lastCopyUs;
+    _lastCopyUs = null;
     prepareUs = _lastPrepareUs;
     _lastPrepareUs = null;
     imagesReady = _imageCount;
@@ -55,7 +63,11 @@ class SessionLink {
     if (received != null && received >= 0) {
       final rescue = meter.recover && loginMs != null
           ? meter.watch.tick(_clock.elapsedMilliseconds,
-              first: frameMs != null, video: frameMs != null && (trace.lastFps ?? 0) > 0, bytes: received)
+              first: frameMs != null,
+              video: frameMs != null && (trace.lastFps ?? 0) > 0,
+              bytes: received,
+              foreground: WidgetsBinding.instance.lifecycleState ==
+                  AppLifecycleState.resumed)
           : Rescue.none;
       onTick?.call(received, rescue);
       meter.sample(delay, trace.lastFps, received, event['speed']);
@@ -75,12 +87,15 @@ class SessionLink {
   int? channelMs, loginMs, frameMs;
   int? submittedMs, decodeUs, rasterUs, _lastRasterUs;
   int? prepareUs, _lastPrepareUs;
+  int? copyUs, _lastCopyUs;
+  String decoder = '—', decodedSize = '';
   int imagesReady = 0, _imageCount = 0;
 
   int get imageClock => _clock.elapsedMicroseconds;
 
-  void imagePrepared(int attempt, int startedUs) {
+  void imagePrepared(int attempt, int startedUs, {int? copyUs}) {
     if (_finished || attempt != attempts) return;
+    _lastCopyUs = copyUs;
     _lastPrepareUs = imageClock - startedUs;
     _imageCount++;
   }
@@ -97,6 +112,7 @@ class SessionLink {
 
   String get decodeTime => _time(decodeUs);
   String get prepareTime => _time(prepareUs);
+  String get copyTime => _time(copyUs);
   String get rasterTime => _time(rasterUs);
   int? get loginDuration {
     final start = channelMs, end = loginMs;
@@ -112,6 +128,9 @@ class SessionLink {
     finish();
     submittedMs = decodeUs = rasterUs = _lastRasterUs = null;
     prepareUs = _lastPrepareUs = null;
+    copyUs = _lastCopyUs = null;
+    decoder = '—';
+    decodedSize = '';
     imagesReady = _imageCount = 0;
     meter.reset();
     trace = LinkTrace(trace.device, SmartScene.parse(setting))..network = meter.network;

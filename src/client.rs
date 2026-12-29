@@ -2744,6 +2744,8 @@ mod audio_format_tests {
 /// Video handler for the [`Client`].
 pub struct VideoHandler {
     decoder: Decoder,
+    #[cfg(all(target_os = "android", feature = "hwcodec"))]
+    android_video: Option<scrap::android::AndroidVideoDecoder>,
     pub rgb: ImageRgb,
     pub texture: ImageTexture,
     recorder: Arc<Mutex<Option<Recorder>>>,
@@ -2776,6 +2778,8 @@ impl VideoHandler {
             };
         VideoHandler {
             decoder: Decoder::new(format, luid),
+            #[cfg(all(target_os = "android", feature = "hwcodec"))]
+            android_video: None,
             rgb: ImageRgb::new(rgba_format, crate::get_dst_align_rgba()),
             texture: Default::default(),
             recorder: Default::default(),
@@ -2800,16 +2804,35 @@ impl VideoHandler {
         }
         match &vf.union {
             Some(frame) => {
-                let res = self.decoder.handle_video_frame(
-                    frame,
-                    &mut self.rgb,
-                    &mut self.texture,
-                    pixelbuffer,
-                    chroma,
-                );
+                #[cfg(all(target_os = "android", feature = "hwcodec"))]
+                let hardware = self.android_video.as_mut().and_then(|decoder| {
+                    use scrap::android::FrameOutput;
+                    match decoder.decode(frame, &mut self.rgb) {
+                        Ok(FrameOutput::Hardware) => {
+                            *chroma = Some(Chroma::I420);
+                            *pixelbuffer = true;
+                            Some(Ok(true))
+                        }
+                        Ok(FrameOutput::Software) => None,
+                        Ok(FrameOutput::Waiting) => Some(Ok(false)),
+                        Err(e) => Some(Err(e)),
+                    }
+                });
+                #[cfg(not(all(target_os = "android", feature = "hwcodec")))]
+                let hardware = None;
+                let software = hardware.is_none();
+                let res = hardware.unwrap_or_else(|| {
+                    self.decoder.handle_video_frame(
+                        frame,
+                        &mut self.rgb,
+                        &mut self.texture,
+                        pixelbuffer,
+                        chroma,
+                    )
+                });
                 if res.as_ref().is_ok_and(|x| *x) {
                     self.fail_counter = 0;
-                } else {
+                } else if software {
                     if self.fail_counter < usize::MAX {
                         if self.first_frame && self.fail_counter < MAX_DECODE_FAIL_COUNTER {
                             log::error!("decode first frame failed");
@@ -2851,6 +2874,10 @@ impl VideoHandler {
         let luid = Self::get_adapter_luid();
         let format = format.unwrap_or(self.decoder.format());
         self.decoder = Decoder::new(format, luid);
+        #[cfg(all(target_os = "android", feature = "hwcodec"))]
+        if let Some(decoder) = &mut self.android_video {
+            *decoder = Default::default();
+        }
         self.fail_counter = 0;
         self.first_frame = true;
     }
@@ -4147,7 +4174,7 @@ pub fn start_video_thread<F, T>(
     fps: Arc<RwLock<Option<usize>>>,
     chroma: Arc<RwLock<Option<Chroma>>>,
     discard_queue: Arc<RwLock<bool>>,
-    #[cfg(target_os = "android")] decode_us: Arc<std::sync::atomic::AtomicUsize>,
+    #[cfg(target_os = "android")] decoded: Arc<RwLock<Option<DecodeSample>>>,
     video_callback: F,
 ) where
     F: 'static + FnMut(usize, &mut scrap::ImageRgb, *mut c_void, bool) + Send,
@@ -4194,6 +4221,10 @@ pub fn start_video_thread<F, T>(
                         let format = CodecFormat::from(&vf);
                         if video_handler.is_none() {
                             let mut handler = VideoHandler::new(format, display);
+                            #[cfg(all(target_os = "android", feature = "hwcodec"))]
+                            if !is_view_camera {
+                                handler.android_video = Some(Default::default());
+                            }
                             let record_state = session.lc.read().unwrap().record_state;
                             let record_permission = session.lc.read().unwrap().record_permission;
                             let id = session.lc.read().unwrap().id.clone();
@@ -4209,16 +4240,27 @@ pub fn start_video_thread<F, T>(
                             match handler.handle_frame(vf, &mut pixelbuffer, &mut tmp_chroma) {
                                 Ok(true) => {
                                     #[cfg(target_os = "android")]
-                                    decode_us.store(
-                                        start.elapsed().as_micros().clamp(1, usize::MAX as u128) as usize,
-                                        std::sync::atomic::Ordering::Relaxed,
-                                    );
+                                    {
+                                        *decoded.write().unwrap() = Some(DecodeSample {
+                                            us: start.elapsed().as_micros().max(1),
+                                            #[cfg(feature = "hwcodec")]
+                                            hardware: handler.android_video.as_ref().is_some_and(|d| d.active()),
+                                            #[cfg(not(feature = "hwcodec"))]
+                                            hardware: false,
+                                            width: handler.rgb.w,
+                                            height: handler.rgb.h,
+                                        });
+                                    }
                                     video_callback(
                                         display,
                                         &mut handler.rgb,
                                         handler.texture.texture,
                                         pixelbuffer,
                                     );
+                                    #[cfg(all(target_os = "android", feature = "hwcodec"))]
+                                    if let Some(decoder) = &mut handler.android_video {
+                                        decoder.after_delivery(handler.rgb.w, handler.rgb.h);
+                                    }
 
                                     // chroma
                                     if tmp_chroma.is_some() && last_chroma != tmp_chroma {

@@ -43,6 +43,7 @@ import '../utils/image.dart' as img;
 import '../common/widgets/dialog.dart';
 import 'input_model.dart';
 import 'platform_model.dart';
+import '../mobile/android_frame_delivery.dart';
 import '../mobile/remote_session_lifecycle.dart';
 import '../mobile/session_link.dart';
 import 'package:flutter_hbb/utils/scale.dart';
@@ -1994,15 +1995,8 @@ class ImageModel with ChangeNotifier {
   }
 
   onRgba(int display, Uint8List rgba) async {
-    final link = parent.target?.ffiModel.androidSessionLink;
-    final attempt = link?.attempts;
-    final startedUs = link?.imageClock;
-    final previous = _image;
     try {
       await decodeAndUpdate(display, rgba);
-      if (link != null && _image != null && !identical(previous, _image)) {
-        link.imagePrepared(attempt!, startedUs!);
-      }
     } catch (e) {
       debugPrint('onRgba error: $e');
     }
@@ -4279,6 +4273,16 @@ class FFI {
     imageModel.updateUserTextureRender();
     final hasGpuTextureRender = bind.mainHasGpuTextureRender();
     final SimpleWrapper<bool> isToNewWindowNotified = SimpleWrapper(false);
+    final androidLink = isAndroid && connType == ConnType.defaultConn
+        ? ffiModel.androidSessionLink
+        : null;
+    final frames = androidLink == null
+        ? null
+        : AndroidFrameDelivery((display) {
+            if (!closed && identical(androidLink, ffiModel.androidSessionLink)) {
+              platformFFI.nextRgba(sessionId, display);
+            }
+          });
     // Preserved for the rgba data.
     stream.listen((message) {
       if (closed) return;
@@ -4326,6 +4330,17 @@ class FFI {
           }
         } else if (message is EventToUI_Rgba) {
           final display = message.field0;
+          if (androidLink != null && frames != null) {
+            if (!identical(androidLink, ffiModel.androidSessionLink)) return;
+            if (display != ffiModel.pi.currentDisplay) {
+              frames.release(display);
+              return;
+            }
+            final attempt = androidLink.attempts;
+            await frames.submit(display, (release) =>
+                _androidFrame(display, androidLink, attempt, release));
+            return;
+          }
           // Fetch the image buffer from rust codes.
           final sz = platformFFI.getRgbaSize(sessionId, display);
           if (sz == 0) {
@@ -4334,23 +4349,6 @@ class FFI {
           }
           final rgba = platformFFI.getRgba(sessionId, display, sz);
           if (rgba != null) {
-            final link = ffiModel.androidSessionLink;
-            if (link != null && ffiModel.waitForFirstImage.isTrue) {
-              final attempt = link.attempts;
-              final previous = imageModel.image;
-              link.firstImage();
-              // Start materializing the pixels before dismissing the connection UI.
-              final first = imageModel.onRgba(display, rgba);
-              onEvent2UIRgba();
-              await first;
-              if (imageModel.image != null &&
-                  !identical(previous, imageModel.image) &&
-                  identical(link, ffiModel.androidSessionLink)) {
-                WidgetsBinding.instance.addPostFrameCallback(
-                    (_) => link.imageSubmitted(attempt));
-              }
-              return;
-            }
             onEvent2UIRgba();
             await imageModel.onRgba(display, rgba);
           } else {
@@ -4375,6 +4373,46 @@ class FFI {
     });
     // every instance will bind a stream
     this.id = id;
+  }
+
+  Future<void> _androidFrame(int display, SessionLink link, int attempt,
+      VoidCallback release) async {
+    final rect = ffiModel.pi.getDisplayRect(display);
+    bool current() =>
+        !closed &&
+        identical(link, ffiModel.androidSessionLink) &&
+        link.attempts == attempt &&
+        ffiModel.pi.currentDisplay == display &&
+        ffiModel.pi.getDisplayRect(display) == rect;
+
+    if (rect == null || !current()) return;
+    final width = rect.width.toInt(), height = rect.height.toInt();
+    final size = platformFFI.getRgbaSize(sessionId, display);
+    if (width <= 0 || height <= 0 || size != width * height * 4) return;
+    final rgba = platformFFI.getRgba(sessionId, display, size);
+    if (rgba == null) return;
+
+    final first = ffiModel.waitForFirstImage.isTrue;
+    if (first) link.firstImage();
+    final startedUs = link.imageClock;
+    int? copyUs;
+    final decoding = img.decodeImageFromPixels(
+      rgba, width, height, ui.PixelFormat.bgra8888,
+      onCopied: () {
+        copyUs = link.imageClock - startedUs;
+        release();
+      },
+    );
+    onEvent2UIRgba();
+    final image = await decoding;
+    if (image == null) return;
+    await imageModel.update(image, isCurrentSession: current);
+    if (!current() || !identical(image, imageModel.image)) return;
+    link.imagePrepared(attempt, startedUs, copyUs: copyUs);
+    if (first) {
+      WidgetsBinding.instance.addPostFrameCallback(
+          (_) => link.imageSubmitted(attempt));
+    }
   }
 
   Future<void> onEvent2UIRgba() async {

@@ -25,6 +25,10 @@ object FFI {
     external fun defaultNetworkChanged()
     external fun setFrameRawEnable(name: String, value: Boolean)
     external fun setCodecInfo(info: String)
+    external fun android420ToArgb(
+        y: ByteBuffer, u: ByteBuffer, v: ByteBuffer, dst: ByteBuffer,
+        yStride: Int, uStride: Int, vStride: Int, pixelStride: Int, width: Int, height: Int
+    ): Boolean
     external fun getLocalOption(key: String): String
     external fun getBuildinOption(key: String): String
     external fun onClipboardUpdate(clips: ByteBuffer)

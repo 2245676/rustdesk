@@ -96,14 +96,17 @@ class VideoWatch {
   void input(int ms) => _waiting ??= ms;
 
   Rescue tick(int ms,
-      {required bool first, required bool video, required int bytes}) {
+      {required bool first,
+      required bool video,
+      required int bytes,
+      bool foreground = true}) {
     if (video) {
       _waiting = null;
       _tried = _suggested = false;
     }
     _silence = bytes > 0 ? ms : _silence;
     if (!first || ms - _silence >= 6000) _waiting ??= first ? _silence : ms;
-    if (_waiting == null || video) return Rescue.none;
+    if (!foreground || _waiting == null || video) return Rescue.none;
     final waited = ms - _waiting!;
     if (!_tried &&
         waited >= 6000 &&

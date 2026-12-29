@@ -8,9 +8,13 @@ void main() {
       ..loggedIn()
       ..firstImage()
       ..imageSubmitted(1)
-      ..imagePrepared(1, 0)
+      ..imagePrepared(1, 0, copyUs: 4100)
       ..rasterSample(3200)
-      ..updateProfile({'speed': '2kB/s', 'decode_us': '12700'});
+      ..updateProfile({'speed': '2kB/s', 'decode_us': '12700',
+        'decode_hardware': 'true', 'decode_size': '3840×2160'});
+    expect(link.decoder, '硬件解码');
+    expect(link.decodedSize, '3840×2160');
+    expect(link.copyTime, '4.1');
     expect(link.submittedMs, greaterThanOrEqualTo(link.frameMs!));
     expect(link.decodeTime, '12.7');
     expect(link.imagesReady, 1);
@@ -20,10 +24,14 @@ void main() {
     expect(link.decodeTime, '12.7');
     link.updateProfile({'speed': '0B/s'});
     expect(link.decodeTime, '—');
+    expect(link.copyTime, '—');
+    expect(link.decoder, '硬件解码');
     expect(link.imagesReady, 0);
     expect(link.prepareTime, '—');
     expect(link.rasterTime, '—');
     link.reconnect();
+    expect(link.decoder, '—');
+    expect(link.decodedSize, isEmpty);
     link.loggedIn();
     link.firstImage();
     link.imageSubmitted(1);

@@ -14,6 +14,7 @@ Future<ui.Image?> decodeImageFromPixels(
   int? targetWidth,
   int? targetHeight,
   bool allowUpscaling = true,
+  VoidCallback? onCopied,
 }) async {
   if (targetWidth != null) {
     assert(allowUpscaling || targetWidth <= width);
@@ -39,6 +40,7 @@ Future<ui.Image?> decodeImageFromPixels(
 
   final ui.ImageDescriptor descriptor;
   try {
+    onCopied?.call();
     descriptor = ui.ImageDescriptor.raw(
       buffer,
       width: width,

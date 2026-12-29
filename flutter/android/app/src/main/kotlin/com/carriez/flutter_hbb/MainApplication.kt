@@ -10,6 +10,10 @@ class MainApplication : Application() {
     @androidx.annotation.Keep
     fun rustDocumentStorage(request: String): String = documentStorage.request(request)
 
+    @androidx.annotation.Keep
+    fun rustCreateVideoDecoder(hevc: Boolean, width: Int, height: Int): Any? =
+        AndroidVideoDecoder.create(hevc, width, height)
+
     companion object {
         private const val TAG = "MainApplication"
     }

@@ -19,6 +19,12 @@ use std::os::raw::c_void;
 use std::sync::{Mutex, RwLock};
 use std::time::{Duration, Instant};
 
+#[cfg(feature = "hwcodec")]
+#[path = "video_decoder.rs"]
+mod video_decoder;
+#[cfg(feature = "hwcodec")]
+pub use video_decoder::{AndroidVideoDecoder, FrameOutput};
+
 lazy_static! {
     static ref JVM: RwLock<Option<JavaVM>> = RwLock::new(None);
     static ref MAIN_SERVICE_CTX: RwLock<Option<GlobalRef>> = RwLock::new(None); // MainService -> video service / audio service / info

@@ -3,12 +3,21 @@ use hbb_common::get_time;
 use scrap::CodecFormat;
 use std::collections::HashMap;
 
+#[cfg(target_os = "android")]
+#[derive(Clone, Copy, Debug)]
+pub struct DecodeSample {
+    pub us: u128,
+    pub hardware: bool,
+    pub width: usize,
+    pub height: usize,
+}
+
 #[derive(Debug, Default)]
 pub struct QualityStatus {
     #[cfg(target_os = "android")]
     pub latency_fps: Option<usize>,
     #[cfg(target_os = "android")]
-    pub decode_us: Option<usize>,
+    pub decoded: Option<DecodeSample>,
     #[cfg(target_os = "android")]
     pub received_bytes: Option<usize>,
     pub speed: Option<String>,
