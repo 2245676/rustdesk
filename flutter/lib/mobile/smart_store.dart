@@ -49,10 +49,10 @@ class SmartStore {
     }
   }
 
-  static SessionLink start(String id, NetworkKind network) {
+  static SessionLink start(String id, NetworkKind network, {String? scene}) {
     try {
       final device = key(id);
-      var current = setting(id);
+      var current = scene ?? setting(id);
       if (current.startsWith('auto:') &&
           SmartScene.parse(current) != null &&
           !bind.isDisableSettings()) {

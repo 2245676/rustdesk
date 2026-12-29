@@ -252,6 +252,15 @@ void main() {
     link.meter.setPanel(true);
     await tester.pump();
     expect(find.textContaining('Wi-Fi · 直连 · H264'), findsOneWidget);
+    expect(find.textContaining('解码 — · 渲染 —'), findsOneWidget);
+    link.loggedIn();
+    link.firstImage();
+    link.rasterSample(4800);
+    link.updateProfile({
+      'speed': '2kB/s', 'received_bytes': '0', 'decode_us': '7600', 'fps': '{"0":28}'
+    });
+    await tester.pump();
+    expect(find.textContaining('解码 7.6 · 渲染 4.8'), findsOneWidget);
     expect(find.textContaining('2千字节/秒'), findsOneWidget);
     final line = find.textContaining('50 毫秒   28 帧/秒');
     final initial = tester.getCenter(line);

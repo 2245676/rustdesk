@@ -177,7 +177,8 @@ pub fn latest_move<T>(
     mut next: impl FnMut() -> Option<T>,
     plain_move: impl Fn(&T) -> bool,
 ) -> (T, Option<T>) {
-    for _ in 1..8 {
+    // Drain stale positions ahead of a click, but yield under continuous motion.
+    for _ in 1..32 {
         let Some(event) = next() else { break };
         if !plain_move(&event) {
             return (current, Some(event));
@@ -280,9 +281,11 @@ mod tests {
 
     #[test]
     fn move_burst_ends_at_click() {
-        let mut events = [2, 3, 0, 4].into_iter();
-        assert_eq!(latest_move(1, || events.next(), |e| *e > 0), (3, Some(0)));
-        assert_eq!(events.next(), Some(4));
+        for last in [3, 24] {
+            let mut events = (2..=last).chain([0, last + 1]);
+            assert_eq!(latest_move(1, || events.next(), |e| *e > 0), (last, Some(0)));
+            assert_eq!(events.next(), Some(last + 1));
+        }
     }
 
     #[test]

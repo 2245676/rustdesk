@@ -5,6 +5,33 @@ class TouchTools extends ChangeNotifier {
   double sensitivity = 1;
   bool linear = false, middle = false, inertia = false, reverse = false;
   int lens = 0;
+  bool _fastTap = false, _saving = false, _saveFailed = false;
+  Future<void> Function(bool)? _saveFastTap;
+
+  void initFastTap(ValueNotifier<bool> precision, bool enabled,
+      Future<void> Function(bool) save) {
+    _saveFastTap = save;
+    _fastTap = enabled;
+    precision.value = enabled;
+  }
+
+  Future<void> _setFastTap(ValueNotifier<bool> precision, bool enabled) async {
+    final save = _saveFastTap;
+    if (save == null || _saving) return;
+    _saving = true;
+    _saveFailed = false;
+    precision.value = enabled;
+    notifyListeners();
+    try {
+      await save(enabled);
+      _fastTap = enabled;
+    } catch (_) {
+      _saveFailed = true;
+    } finally {
+      _saving = false;
+      if (hasListeners) notifyListeners();
+    }
+  }
 
   void change(VoidCallback update) {
     update();
@@ -38,7 +65,10 @@ Future<void> showTouchTools(BuildContext context, TouchTools tools,
                                 child: Text('触控与放大',
                                     style: Theme.of(ctx).textTheme.titleLarge)),
                             TextButton(
-                                onPressed: () {
+                                onPressed: tools._saving ? null : () {
+                                  if (tools._fastTap) {
+                                    tools._setFastTap(precision, false);
+                                  }
                                   precision.value = false;
                                   tools.reset();
                                 },
@@ -47,7 +77,7 @@ Future<void> showTouchTools(BuildContext context, TouchTools tools,
                                 onPressed: () => Navigator.pop(ctx),
                                 icon: const Icon(Icons.close))
                           ]),
-                          const Text('仅本次会话 · 放大镜跟随电脑光标，不改变远端分辨率'),
+                          const Text('放大镜仅本次会话生效，跟随电脑光标，不改变远端分辨率'),
                           const SizedBox(height: 10),
                           Wrap(spacing: 10, children: [
                             for (final n in [0, 2, 3, 4])
@@ -58,11 +88,23 @@ Future<void> showTouchTools(BuildContext context, TouchTools tools,
                                       tools.change(() => tools.lens = n))
                           ]),
                           const Divider(height: 24),
+                          if (tools._saveFastTap != null)
+                            SwitchListTile(
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text('为这台电脑开启快速单击'),
+                                subtitle: const Text(
+                                    '开启后，本次和后续连接默认使用精细触控板。普通鼠标模式下，抬手即在光标处单击。'),
+                                value: tools._fastTap,
+                                onChanged: !tools._saving && (available || tools._fastTap)
+                                    ? (v) => tools._setFastTap(precision, v)
+                                    : null),
+                          if (tools._saveFailed)
+                            const Text('快速单击偏好保存失败，修改仅本次生效'),
                           SwitchListTile(
                               contentPadding: EdgeInsets.zero,
                               title: const Text('精细触控板'),
                               subtitle: Text(available
-                                  ? '单指移动，双击按住拖动，双指捏合，三指滚动'
+                                  ? '仅本次连接 · 单指移动，双击按住拖动，双指捏合，三指滚动'
                                   : '需普通鼠标控制电脑，关闭相对模式和虚拟鼠标'),
                               value: precision.value,
                               onChanged: available || precision.value

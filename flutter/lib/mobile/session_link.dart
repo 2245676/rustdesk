@@ -43,6 +43,10 @@ class SessionLink {
     trace.video(event['codec_format'], event['fps'], display);
     if (event['speed']?.toString().isEmpty != false) return;
     if (_finished) return;
+    final decoded = int.tryParse(event['decode_us']?.toString() ?? '');
+    decodeUs = decoded != null && decoded > 0 ? decoded : null;
+    rasterUs = _lastRasterUs;
+    _lastRasterUs = null;
     final received = int.tryParse(event['received_bytes'] ?? '');
     if (received != null && received >= 0) {
       final rescue = meter.recover && loginMs != null
@@ -65,12 +69,33 @@ class SessionLink {
   }
   final _clock = Stopwatch()..start();
   int? channelMs, loginMs, frameMs;
+  int? submittedMs, decodeUs, rasterUs, _lastRasterUs;
+
+  void rasterSample(int us) {
+    if (!_finished && us > 0 && frameMs != null) _lastRasterUs = us;
+  }
+
+  void imageSubmitted(int attempt) {
+    if (!_finished && attempt == attempts && frameMs != null) {
+      submittedMs ??= _clock.elapsedMilliseconds;
+    }
+  }
+
+  String get decodeTime => _time(decodeUs);
+  String get rasterTime => _time(rasterUs);
+  int? get loginDuration {
+    final start = channelMs, end = loginMs;
+    return start == null || end == null || end < start ? null : end - start;
+  }
+
+  String _time(int? us) => us == null ? '—' : (us / 1000).toStringAsFixed(1);
   int attempts = 1;
   final _samples = <int>[];
   int? _lastSampleMs;
 
   void reconnect() {
     finish();
+    submittedMs = decodeUs = rasterUs = _lastRasterUs = null;
     meter.reset();
     trace = LinkTrace(trace.device, SmartScene.parse(setting))..network = meter.network;
     _finished = false;

@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show FrameTiming;
 import 'package:flutter/material.dart';
 import '../../common/remote_text.dart';
 import '../link_tools.dart';
@@ -45,6 +46,24 @@ class _LinkOverlayState extends State<LinkOverlay> {
   bool compact = false;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addTimingsCallback(_timings);
+  }
+
+  void _timings(List<FrameTiming> timings) {
+    if (timings.isNotEmpty) {
+      widget.link.rasterSample(timings.last.rasterDuration.inMicroseconds);
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeTimingsCallback(_timings);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final link = widget.link;
     final meter = link.meter;
@@ -74,7 +93,7 @@ class _LinkOverlayState extends State<LinkOverlay> {
                               2 *
                                   e.delta.dy /
                                   math.max(
-                                      1, box.maxHeight - (small ? 36 : 128));
+                                      1, box.maxHeight - (small ? 36 : 164));
                           anchor = Alignment(x.clamp(-1, 1).toDouble(),
                               y.clamp(-1, 1).toDouble());
                         }),
@@ -131,6 +150,14 @@ class _LinkOverlayState extends State<LinkOverlay> {
                                                                     .white)))
                                                   ]),
                                                   if (!small) ...[
+                                                    FittedBox(
+                                                        fit: BoxFit.scaleDown,
+                                                        child: Text(
+                                                            '解码 ${link.decodeTime} · 渲染 ${link.rasterTime} ${widget.labels.ms}')),
+                                                    FittedBox(
+                                                        fit: BoxFit.scaleDown,
+                                                        child: Text(widget.labels.metrics(
+                                                            '建链 ${link.channelMs ?? "—"} · 登录 ${link.loginDuration ?? "—"} · 首帧 ${link.frameMs ?? "—"} ms'))),
                                                     Text(
                                                         '${meter.network.label} · $path · ${link.trace.codec}',
                                                         maxLines: 1),

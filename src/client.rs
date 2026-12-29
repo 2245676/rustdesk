@@ -103,6 +103,8 @@ mod audio_playback_recovery;
 #[path = "client/tests/audio_state_tests.rs"]
 mod audio_state_tests;
 #[cfg(any(target_os = "android", test))]
+mod android_ice;
+#[cfg(any(target_os = "android", test))]
 mod android_link;
 #[cfg(target_os = "android")]
 pub(crate) use android_link::navigation_scan;
@@ -723,6 +725,13 @@ impl Client {
         tokio::spawn(async move {
             let mut pending_resend: Vec<(Instant, RendezvousMessage)> = Vec::new();
             let mut ready_candidate: Option<String> = None;
+            #[cfg(target_os = "android")]
+            let mut initial = if conn_type == ConnType::DEFAULT_CONN {
+                android_ice::initial_candidates(|| local_ice_rx.as_mut()?.try_recv().ok())
+            } else {
+                Vec::new()
+            }
+            .into_iter();
             loop {
                 match stop_rx.try_recv() {
                     Ok(_) | Err(tokio::sync::oneshot::error::TryRecvError::Closed) => break,
@@ -731,6 +740,10 @@ impl Client {
 
                 if let Some(rx) = local_ice_rx.as_mut() {
                     loop {
+                        #[cfg(target_os = "android")]
+                        if let Some(candidate) = initial.next() {
+                            ready_candidate = Some(candidate);
+                        }
                         match ready_candidate.take().map_or_else(|| rx.try_recv(), Ok) {
                             Ok(candidate) => {
                                 let mut msg = RendezvousMessage::new();
@@ -791,7 +804,17 @@ impl Client {
                 // rendezvous server closes the punch connection after the response, and an
                 // unrecognized-message server closes it on the first candidate we send. Without
                 // this, the collapsed None-on-EOF made the loop hot-spin a core until stop.
-                let incoming = timeout(100, socket.next());
+                let poll_ms = 100;
+                #[cfg(target_os = "android")]
+                let poll_ms = if conn_type == ConnType::DEFAULT_CONN {
+                    android_ice::poll_ms(
+                        pending_resend.iter().map(|(sent, _)| sent.elapsed()),
+                        Self::WEBRTC_ICE_RESEND_DELAY,
+                    )
+                } else {
+                    poll_ms
+                };
+                let incoming = timeout(poll_ms, socket.next());
                 let incoming = if cfg!(target_os = "android") && conn_type == ConnType::DEFAULT_CONN {
                     if let Some(rx) = local_ice_rx.as_mut() {
                         // Wake on newly gathered candidates instead of letting a quiet
@@ -4124,6 +4147,7 @@ pub fn start_video_thread<F, T>(
     fps: Arc<RwLock<Option<usize>>>,
     chroma: Arc<RwLock<Option<Chroma>>>,
     discard_queue: Arc<RwLock<bool>>,
+    #[cfg(target_os = "android")] decode_us: Arc<std::sync::atomic::AtomicUsize>,
     video_callback: F,
 ) where
     F: 'static + FnMut(usize, &mut scrap::ImageRgb, *mut c_void, bool) + Send,
@@ -4184,6 +4208,11 @@ pub fn start_video_thread<F, T>(
                             let format_changed = handler.decoder.format() != format;
                             match handler.handle_frame(vf, &mut pixelbuffer, &mut tmp_chroma) {
                                 Ok(true) => {
+                                    #[cfg(target_os = "android")]
+                                    decode_us.store(
+                                        start.elapsed().as_micros().clamp(1, usize::MAX as u128) as usize,
+                                        std::sync::atomic::Ordering::Relaxed,
+                                    );
                                     video_callback(
                                         display,
                                         &mut handler.rgb,

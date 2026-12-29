@@ -101,6 +101,8 @@ pub struct Remote<T: InvokeUiSession> {
     last_auto_fps: Option<usize>,
     #[cfg(target_os = "android")]
     frame_budget: super::android_link::FrameBudget,
+    #[cfg(target_os = "android")]
+    decode_us: Arc<AtomicUsize>,
     chroma: Arc<RwLock<Option<Chroma>>>,
     last_record_state: bool,
     sent_close_reason: bool,
@@ -157,6 +159,8 @@ impl<T: InvokeUiSession> Remote<T> {
             last_auto_fps: None,
             #[cfg(target_os = "android")]
             frame_budget: Default::default(),
+            #[cfg(target_os = "android")]
+            decode_us: Default::default(),
             chroma: Default::default(),
             last_record_state: false,
             sent_close_reason: false,
@@ -453,6 +457,9 @@ impl<T: InvokeUiSession> Remote<T> {
                             self.handler.update_quality_status(QualityStatus {
                                 #[cfg(target_os = "android")]
                                 latency_fps: self.frame_budget.applied.map(|p| p.fps),
+                                #[cfg(target_os = "android")]
+                                decode_us: std::num::NonZeroUsize::new(self.decode_us.swap(0, Ordering::Relaxed))
+                                    .map(std::num::NonZeroUsize::get),
                                 #[cfg(target_os = "android")]
                                 received_bytes: Some(received_bytes),
                                 speed: Some(speed),
@@ -3064,6 +3071,8 @@ impl<T: InvokeUiSession> Remote<T> {
             decode_fps,
             self.chroma.clone(),
             discard_queue,
+            #[cfg(target_os = "android")]
+            self.decode_us.clone(),
             move |display: usize,
                   data: &mut scrap::ImageRgb,
                   _texture: *mut c_void,

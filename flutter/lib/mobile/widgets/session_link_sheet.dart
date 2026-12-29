@@ -149,8 +149,12 @@ class _LinkSheetState extends State<_LinkSheet> {
               const Divider(),
               _line('第 ${link.attempts} 次连接 · 首帧总耗时', milliseconds(link.frameMs)),
               _line('建立通道', milliseconds(link.channelMs)),
-              _line('登录（含等待确认）', elapsed(link.loginMs, link.channelMs)),
+              _line('登录（含等待确认）', milliseconds(link.loginDuration)),
               _line('登录后等待首帧', elapsed(link.frameMs, link.loginMs)),
+              _line('首图回调至界面提交', elapsed(link.submittedMs, link.frameMs)),
+              _line('视频解码（含格式转换）', '${link.decodeTime} ${labels.ms}'),
+              _line('界面渲染（光栅化）', '${link.rasterTime} ${labels.ms}'),
+              const Text('解码与渲染独立采样，无新样本时显示横线。界面提交不含屏幕刷新。'),
               const Divider(),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,

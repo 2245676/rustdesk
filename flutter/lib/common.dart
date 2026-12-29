@@ -2747,13 +2747,19 @@ connect(BuildContext context, String id,
           ),
         );
       } else {
-        final network = networkLookup == null ? null : await networkLookup;
+        final scene = networkLookup == null ? null : RemotePage.initialScene(id);
+        final deferNetwork = scene != null && !scene.startsWith('auto:');
+        final network = networkLookup == null || deferNetwork
+            ? null
+            : await networkLookup;
         if (!context.mounted) return;
         Navigator.push(
           context,
           MaterialPageRoute(
             builder: (BuildContext context) => RemotePage(
                 network: network,
+                scene: scene,
+                pendingNetwork: deferNetwork ? networkLookup : null,
                 id: id,
                 loginMethod: loginMethod,
                 password: password,

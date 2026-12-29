@@ -84,10 +84,22 @@ bool handleMobileLocalKeyEvent(KeyEvent event,
 
 class RemotePage extends StatefulWidget {
   static Future<NetworkKind> networkType() => LinkService.network();
+  static String? initialScene(String id) {
+    try {
+      return SmartStore.setting(id);
+    } catch (_) {
+      return null;
+    }
+  }
+
   final NetworkKind? network;
+  final String? scene;
+  final Future<NetworkKind>? pendingNetwork;
   RemotePage(
       {Key? key,
       this.network,
+      this.scene,
+      this.pendingNetwork,
       required this.id,
       this.loginMethod = '',
       this.password,
@@ -180,10 +192,26 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       );
       gFFI.ffiModel.androidRemoteSessionLifecycle = _sessionLifecycle;
       final network = widget.network ?? NetworkKind.unknown;
-      final link = SmartStore.start(widget.id, network)
+      final link = SmartStore.start(widget.id, network, scene: widget.scene)
         ..onProfile = _adaptResolution;
+      try {
+        if (link.trace.device.isNotEmpty && !bind.isDisableSettings()) {
+          final key = 'xn-fast-tap-${link.trace.device}';
+          _tools.initFastTap(
+              link.precision,
+              bind.getLocalFlutterOption(k: key) == 'Y',
+              (enabled) => bind.setLocalFlutterOption(k: key, v: enabled ? 'Y' : ''));
+        }
+      } catch (_) {
+        debugPrint('XNRemote: fast tap preference unavailable');
+      }
       gFFI.ffiModel.androidSessionLink = link;
       LinkService.attach(link, network);
+      widget.pendingNetwork?.then((kind) {
+        if (link.attempts == 1 && link.meter.network == NetworkKind.unknown) {
+          link.networkChanged(kind);
+        }
+      });
     }
     gFFI.start(
       widget.id,

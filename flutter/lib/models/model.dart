@@ -4327,6 +4327,23 @@ class FFI {
           }
           final rgba = platformFFI.getRgba(sessionId, display, sz);
           if (rgba != null) {
+            final link = ffiModel.androidSessionLink;
+            if (link != null && ffiModel.waitForFirstImage.isTrue) {
+              final attempt = link.attempts;
+              final previous = imageModel.image;
+              link.firstImage();
+              // Start materializing the pixels before dismissing the connection UI.
+              final first = imageModel.onRgba(display, rgba);
+              onEvent2UIRgba();
+              await first;
+              if (imageModel.image != null &&
+                  !identical(previous, imageModel.image) &&
+                  identical(link, ffiModel.androidSessionLink)) {
+                WidgetsBinding.instance.addPostFrameCallback(
+                    (_) => link.imageSubmitted(attempt));
+              }
+              return;
+            }
             onEvent2UIRgba();
             await imageModel.onRgba(display, rgba);
           } else {

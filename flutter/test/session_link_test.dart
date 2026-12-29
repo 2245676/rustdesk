@@ -2,6 +2,29 @@ import 'package:flutter_hbb/mobile/session_link.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('frame costs expire on idle and old submissions cannot cross a reconnect', () {
+    final link = SessionLink()
+      ..channelReady()
+      ..loggedIn()
+      ..firstImage()
+      ..imageSubmitted(1)
+      ..rasterSample(3200)
+      ..updateProfile({'speed': '2kB/s', 'decode_us': '12700'});
+    expect(link.submittedMs, greaterThanOrEqualTo(link.frameMs!));
+    expect(link.decodeTime, '12.7');
+    expect(link.rasterTime, '3.2');
+    link.updateProfile({'delay': '32'});
+    expect(link.decodeTime, '12.7');
+    link.updateProfile({'speed': '0B/s'});
+    expect(link.decodeTime, '—');
+    expect(link.rasterTime, '—');
+    link.reconnect();
+    link.loggedIn();
+    link.firstImage();
+    link.imageSubmitted(1);
+    expect(link.submittedMs, isNull);
+  });
+
   test('only a broken video session accelerates the first retry', () {
     final link = SessionLink();
     Duration retry(int n, [String error = 'Reset by the peer']) =>

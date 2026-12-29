@@ -152,6 +152,39 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('fast tap persists separately from the session switch and resets',
+      (tester) async {
+    var saved = false;
+    final precision = ValueNotifier(false);
+    TouchTools connect() => TouchTools()
+      ..initFastTap(precision, saved, (v) async { saved = v; });
+    var tools = connect();
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: Builder(builder: (ctx) => TextButton(
+            onPressed: () => showTouchTools(ctx, tools, precision, true),
+            child: const Text('设置'))))));
+    Future<void> tap(String label) async {
+      await tester.ensureVisible(find.text(label));
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+
+    await tap('设置');
+    await tap('为这台电脑开启快速单击');
+    expect(precision.value, isTrue);
+    await tap('精细触控板');
+    expect(precision.value, isFalse);
+    await tester.ensureVisible(find.byIcon(Icons.close));
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
+    tools = connect();
+    expect(precision.value, isTrue);
+    await tap('设置');
+    await tap('恢复默认');
+    expect(precision.value, isFalse);
+    expect(saved, isFalse);
+  });
+
   testWidgets('timed macro waits exactly and cancels on stop or session change',
       (tester) async {
     final runner = ShortcutRunner();
