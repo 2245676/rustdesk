@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
 
 import 'custom_shortcuts.dart';
+import '../timed_shortcuts.dart';
 
 class CustomShortcutSettingsPage extends StatefulWidget {
   const CustomShortcutSettingsPage({super.key, required this.shortcuts});
@@ -247,7 +248,7 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
       case CustomShortcutType.combination:
         return '例如：CTRL+C、ALT+F4';
       case CustomShortcutType.macro:
-        return '例如：CTRL+C; ALT+TAB; CTRL+V';
+        return isAndroid ? '例如：CTRL+C; WAIT 300; CTRL+V' : '例如：CTRL+C; ALT+TAB; CTRL+V';
       case CustomShortcutType.text:
         return '输入要发送到远端的文本';
     }
@@ -273,7 +274,19 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
             TextField(
                 controller: _value,
                 decoration: InputDecoration(labelText: '内容', hintText: _hint),
-                maxLines: _type == CustomShortcutType.text ? 3 : 1),
+                maxLines: _type == CustomShortcutType.text || (isAndroid && _type == CustomShortcutType.macro) ? 3 : 1),
+            if (_type == CustomShortcutType.macro && isAndroid) ...[
+              const Text('用分号分隔按键，WAIT 300 表示等待 300 毫秒。执行时可点停止。'),
+              TextButton.icon(
+                icon: const Icon(Icons.timer_outlined),
+                label: const Text('追加等待 300 毫秒'),
+                onPressed: () {
+                  final prefix = _value.text.trimRight();
+                  _value.text = '$prefix${prefix.isEmpty || prefix.endsWith(";") ? "" : "; "}WAIT 300; ';
+                  _value.selection = TextSelection.collapsed(offset: _value.text.length);
+                },
+              ),
+            ],
             DropdownButtonFormField<String>(
               value: _icon,
               decoration: const InputDecoration(labelText: '图标'),
@@ -304,6 +317,14 @@ class _ShortcutEditorState extends State<_ShortcutEditor> {
               final name = _name.text.trim();
               final value = _value.text.trim();
               if (name.isEmpty || value.isEmpty) return;
+              if (isAndroid && _type == CustomShortcutType.macro && ShortcutPlan.timed(value)) {
+                try {
+                  ShortcutPlan.parse(value);
+                } on FormatException catch (e) {
+                  showToast(e.message);
+                  return;
+                }
+              }
               Navigator.pop(
                   context,
                   CustomShortcut(

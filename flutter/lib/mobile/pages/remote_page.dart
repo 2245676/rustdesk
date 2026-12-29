@@ -22,6 +22,7 @@ import '../../models/input_model.dart';
 import '../../models/model.dart';
 import '../../models/platform_model.dart';
 import '../../models/shortcut_model.dart';
+import '../../models/state_model.dart';
 import '../../utils/image.dart';
 import '../widgets/dialog.dart';
 import '../widgets/custom_scale_widget.dart';
@@ -35,6 +36,8 @@ import '../link_tools.dart';
 import '../widgets/performance_overlay.dart';
 import '../widgets/session_link_sheet.dart';
 import '../widgets/precision_pad.dart';
+import '../widgets/touch_tools.dart';
+import '../widgets/peer_switch.dart';
 
 final initText = '1' * 1024;
 
@@ -110,6 +113,31 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   Timer? _iosKeyboardWorkaroundTimer;
   List<CustomShortcut> _customShortcuts = [];
   PeerFloatingKeys? _floatingKeys;
+  final _tools = TouchTools();
+  String? _switchTarget;
+
+  Future<void> _switchPeer() async {
+    _floatingKeys?.runner.stop();
+    final link = gFFI.ffiModel.androidSessionLink;
+    final target = await chooseRecentTarget(context, widget.id,
+        gFFI.recentPeersModel.peers.map((peer) =>
+            (id: peer.id, label: peer.alias.isEmpty ? peer.hostname : peer.alias)));
+    if (!mounted || target == null || link == null ||
+        !identical(link, gFFI.ffiModel.androidSessionLink)) return;
+    _switchTarget = target;
+    closeConnection();
+  }
+
+  void _touchOptions() {
+    final model = gFFI.ffiModel;
+    final link = model.androidSessionLink;
+    if (link == null) return;
+    _floatingKeys?.runner.stop();
+    showTouchTools(context, _tools, link.precision,
+        model.keyboard && !model.viewOnly && !model.touchMode &&
+        !inputModel.isPhysicalMouse.value && !inputModel.relativeMouseMode.value &&
+        !model.isPeerMobile && !model.virtualMouseMode.showVirtualMouse);
+  }
   RemoteSessionLifecycle? _sessionLifecycle;
 
   final _blockableOverlayState = BlockableOverlayState();
@@ -237,6 +265,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   @override
   Future<void> dispose() async {
+    _floatingKeys?.runner.dispose();
+    _tools.dispose();
     HardwareKeyboard.instance.removeHandler(_handleLocalKeyEvent);
     WidgetsBinding.instance.removeObserver(this);
     if (identical(gFFI.ffiModel.androidRemoteSessionLifecycle, _sessionLifecycle)) {
@@ -279,10 +309,22 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     // The inner logic of `on_voice_call_closed` will check if the voice call is active.
     // Only one client is considered here for now.
     gFFI.chatModel.onVoiceCallClosed("End connection");
+    final target = _switchTarget;
+    final nav = globalKey.currentState;
+    if (target != null && nav != null && nav.mounted && !nav.canPop() &&
+        nav.overlay != null && stateGlobal.isInMainPage && gFFI.closed &&
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+        gFFI.ffiModel.androidSessionLink == null) {
+      connect(nav.overlay!.context, target);
+    }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) {
+      _floatingKeys?.runner.stop();
+      _switchTarget = null;
+    }
     _sessionLifecycle?.lifecycleChanged(state);
     if (_sessionLifecycle?.exiting == true) return;
     if (state == AppLifecycleState.resumed) {
@@ -679,7 +721,19 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     final link = ffiModel.androidSessionLink;
     if (link == null) return input;
     // The performance panel must be outside the raw mouse listener.
-    return Stack(fit: StackFit.expand, children: [input, LinkOverlay(link: link)]);
+    return Stack(fit: StackFit.expand, children: [
+      input,
+      LinkOverlay(link: link),
+      if (_floatingKeys != null)
+        ValueListenableBuilder<String?>(
+          valueListenable: _floatingKeys!.runner.progress,
+          builder: (_, progress, __) => progress == null ? const SizedBox.shrink() :
+              SafeArea(child: Align(alignment: Alignment.bottomCenter,
+                child: FilledButton.icon(onPressed: _floatingKeys!.runner.stop,
+                  icon: const Icon(Icons.stop), label: Text('停止宏 · $progress',
+                    maxLines: 1, overflow: TextOverflow.ellipsis)))),
+        ),
+    ]);
   }
 
   Widget getBottomAppBar() {
@@ -711,6 +765,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                               icon: const Icon(Icons.monitor_heart_outlined),
                               onPressed: () => showSessionLink(context),
                             ),
+                          if (isAndroid) ...[
+                            IconButton(tooltip: '触控与放大', color: Colors.white,
+                                icon: const Icon(Icons.zoom_in), onPressed: _touchOptions),
+                            IconButton(tooltip: '切换设备', color: Colors.white,
+                                icon: const Icon(Icons.swap_horiz), onPressed: _switchPeer),
+                          ],
                           if (bind.mainGetBuildinOption(
                                   key: kOptionHideToolbarDisplaySettings) !=
                               'Y')
@@ -770,6 +830,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                                     icon: const Icon(Icons.touch_app_outlined),
                                     onPressed: () => _floatingKeys!.edit(context),
                                   ),
+                                if (_floatingKeys != null)
+                                  _floatingKeys!.slotButton(context),
                                 if (_floatingKeys != null)
                                   _floatingKeys!.visibilityButton(context),
                               ]) +
@@ -834,6 +896,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         icon: const Icon(Icons.tune),
         tooltip: '自定义快捷键',
         onPressed: () async {
+          _floatingKeys?.runner.stop();
           final shortcuts = await Navigator.push<List<CustomShortcut>>(
             context,
             MaterialPageRoute(
@@ -859,7 +922,14 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
               child: IconButton(
                 color: Colors.white,
                 icon: Icon(customShortcutIcon(shortcut.icon)),
-                onPressed: () => runCustomShortcut(gFFI.inputModel, shortcut),
+                onPressed: () {
+                  final keys = _floatingKeys;
+                  if (keys != null) {
+                    keys.press(shortcut);
+                  } else {
+                    runCustomShortcut(gFFI.inputModel, shortcut);
+                  }
+                },
               ),
             ));
 
@@ -894,6 +964,14 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         onPointerDown: (_) => link.interaction(), child: body)),
       _floatingKeys?.withToolbar(toolbar) ?? toolbar,
       if (showCursorPaint) CursorPaint(widget.id),
+      if (link != null)
+        Positioned.fill(child: AnimatedBuilder(animation: _tools, builder: (_, __) {
+          if (_tools.lens == 0) return const SizedBox.shrink();
+          return Consumer2<CursorModel, CanvasModel>(builder: (_, cursor, canvas, __) =>
+            CursorLens(factor: _tools.lens, point: Offset(
+                cursor.x * canvas.scale + canvas.x,
+                cursor.y * canvas.scale + canvas.y + canvas.getAdjustY())));
+        })),
       if (gFFI.ffiModel.touchMode) FloatingMouse(ffi: gFFI),
     ]);
   }
@@ -917,6 +995,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
             }
             final canvas = gFFI.canvasModel;
             return PrecisionPad(
+              tools: _tools,
+              middle: () => inputModel.tap(MouseButtons.wheel),
               move: (delta, pos) => gFFI.cursorModel.updatePan(delta, pos, false),
               left: () => inputModel.tap(MouseButtons.left),
               right: () => inputModel.tap(MouseButtons.right),

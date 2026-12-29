@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
+import 'touch_tools.dart';
 
 class PrecisionPad extends StatefulWidget {
   const PrecisionPad(
       {super.key,
+      this.tools,
+      this.middle,
       required this.child,
       required this.move,
       required this.left,
@@ -13,6 +16,8 @@ class PrecisionPad extends StatefulWidget {
       required this.zoom,
       required this.scroll});
   final Widget child;
+  final TouchTools? tools;
+  final VoidCallback? middle;
   final void Function(Offset, Offset) move;
   final VoidCallback left, right;
   final ValueChanged<bool> drag;
@@ -27,6 +32,9 @@ class _PrecisionPadState extends State<PrecisionPad>
     with WidgetsBindingObserver {
   final _points = <int, Offset>{};
   Timer? _hold;
+  Timer? _coast;
+  Duration? _lastScroll;
+  int _scrollRun = 0;
   Offset _origin = Offset.zero;
   Duration? _lastTap;
   Offset _lastPosition = Offset.zero;
@@ -47,6 +55,7 @@ class _PrecisionPadState extends State<PrecisionPad>
   }
 
   void _cancel() {
+    _coast?.cancel();
     _release();
     _lastTap = null;
     _points.clear();
@@ -72,14 +81,20 @@ class _PrecisionPadState extends State<PrecisionPad>
     // Some injected touches are mirrored at the exact same coordinates.
     if (_points.values.contains(pos)) return;
     if (_points.isEmpty) {
+      final stopping = _coast?.isActive == true;
+      _coast?.cancel();
+      _lastScroll = null;
+      _scrollRun = 0;
       _origin = pos;
       _peak = 1;
       _moving = _consumed = false;
+      if (stopping) _consumed = true;
       _scroll = 0;
       _second = _lastTap != null &&
           e.timeStamp - _lastTap! <= kDoubleTapTimeout &&
           (pos - _lastPosition).distance <= kDoubleTapSlop;
       _hold = Timer(kLongPressTimeout, () {
+        if (stopping) return;
         _consumed = true;
         if (_second) {
           _drag = true;
@@ -118,7 +133,9 @@ class _PrecisionPadState extends State<PrecisionPad>
       }
       final gain =
           _drag ? 0.65 : (0.42 + delta.distance * 0.075).clamp(0.42, 1.25);
-      widget.move(delta * gain.toDouble(), pos);
+      final tools = widget.tools;
+      final speed = tools?.linear == true ? 1.0 : gain.toDouble();
+      widget.move(delta * speed * (tools?.sensitivity ?? 1.0), pos);
     } else if (_peak == 2) {
       final other = _points.entries.firstWhere((p) => p.key != e.pointer).value;
       final before = (prev - other).distance;
@@ -134,7 +151,14 @@ class _PrecisionPadState extends State<PrecisionPad>
       _scroll += delta.dy / 3;
       while (_scroll.abs() >= 8) {
         final direction = _scroll.sign.toInt();
-        widget.scroll(direction);
+        widget.scroll(widget.tools?.reverse == true ? -direction : direction);
+        if (widget.tools?.inertia == true) {
+          final recent = _lastScroll != null &&
+              e.timeStamp - _lastScroll! < const Duration(milliseconds: 100);
+          _scrollRun = recent && _scrollRun.sign == direction
+              ? _scrollRun + direction : direction;
+          _lastScroll = e.timeStamp;
+        }
         _scroll -= direction * 8;
       }
     }
@@ -143,9 +167,27 @@ class _PrecisionPadState extends State<PrecisionPad>
   void _up(PointerUpEvent e) {
     if (_points.remove(e.pointer) == null) return;
     _release();
+    if (_points.isEmpty && _peak == 3 && widget.tools?.inertia == true &&
+        _scrollRun.abs() >= 3 && _lastScroll != null &&
+        e.timeStamp - _lastScroll! < const Duration(milliseconds: 120)) {
+      final count = _scrollRun.abs().clamp(1, 5);
+      final direction = widget.tools?.reverse == true ? -_scrollRun.sign : _scrollRun.sign;
+      _coast = Timer.periodic(const Duration(milliseconds: 55), (timer) {
+        if (!mounted || widget.tools?.inertia != true || ModalRoute.of(context)?.isCurrent == false) {
+          timer.cancel();
+          return;
+        }
+        widget.scroll(direction);
+        if (timer.tick >= count) timer.cancel();
+      });
+    }
     if (_points.isNotEmpty || _moving || _consumed) return;
     if (_peak == 2) {
-      widget.right();
+      if (widget.tools?.middle == true && widget.middle != null) {
+        widget.middle!();
+      } else {
+        widget.right();
+      }
     } else if (_peak == 1) {
       // Dispatch immediately. The host sees two clicks at its own double-click cadence.
       widget.left();

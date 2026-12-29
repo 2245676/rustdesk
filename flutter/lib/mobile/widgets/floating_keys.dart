@@ -64,6 +64,9 @@ class FloatingLayouts {
   int slot = 0;
   final _layouts = <String, List<FloatingKeySpec>>{};
 
+  int count(int index, Orientation orientation) =>
+      _layouts['$index-${orientation.name}']?.length ?? 0;
+
   List<FloatingKeySpec> keys(Orientation orientation) =>
       _layouts.putIfAbsent('$slot-${orientation.name}', () => []);
 

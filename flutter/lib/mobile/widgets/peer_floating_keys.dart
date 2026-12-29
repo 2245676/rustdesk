@@ -6,8 +6,10 @@ import '../../common.dart';
 import '../../models/model.dart';
 import '../../models/platform_model.dart';
 import '../pages/floating_keys_page.dart';
+import '../timed_shortcuts.dart';
 import 'custom_shortcuts.dart';
 import 'floating_keys.dart';
+import 'key_presets.dart';
 
 class PeerFloatingKeys {
   PeerFloatingKeys(String id, List<CustomShortcut> shortcuts)
@@ -22,6 +24,25 @@ class PeerFloatingKeys {
   final _hidden = false.obs;
   final _actions = <String, FloatingActionKey>{};
   final _session = gFFI.sessionId;
+  final runner = ShortcutRunner();
+
+  void press(CustomShortcut key) {
+    if (!_allowed) return;
+    runner.stop();
+    if (key.type != CustomShortcutType.macro || !ShortcutPlan.timed(key.value)) {
+      runCustomShortcut(gFFI.inputModel, key);
+      return;
+    }
+    final trace = gFFI.ffiModel.androidSessionLink?.trace;
+    if (trace == null) return;
+    try {
+      runner.start(key.name, ShortcutPlan.parse(key.value),
+          () => _allowed && identical(trace, gFFI.ffiModel.androidSessionLink?.trace),
+          (step) => runCustomShortcut(gFFI.inputModel, key.copyWith(value: step)));
+    } on FormatException catch (e) {
+      showToast(e.message);
+    }
+  }
 
   bool get _allowed =>
       gFFI.sessionId == _session &&
@@ -31,6 +52,7 @@ class PeerFloatingKeys {
       !gFFI.ffiModel.viewOnly;
 
   void update(List<CustomShortcut> shortcuts) {
+    runner.stop();
     _actions.clear();
     for (final key in shortcuts) {
       final ref =
@@ -39,7 +61,7 @@ class PeerFloatingKeys {
           key.type == CustomShortcutType.key && !key.value.contains('+');
       _actions[ref] =
           FloatingActionKey(key.name, customShortcutIcon(key.icon), () {
-        if (_allowed) runCustomShortcut(gFFI.inputModel, key);
+        press(key);
       },
               hold: !single
                   ? null
@@ -53,10 +75,22 @@ class PeerFloatingKeys {
                           press: false);
                     });
     }
+    for (final preset in KeyPreset.values) {
+      for (final item in preset.buttons) {
+        final shortcut = CustomShortcut(name: item.name, value: item.chord,
+            type: item.single ? CustomShortcutType.key : CustomShortcutType.combination);
+        _actions[item.ref] = FloatingActionKey(item.name, item.icon, () => press(shortcut),
+            hold: !item.single ? null : (down) {
+              if (gFFI.sessionId != _session || (down && !_allowed)) return;
+              gFFI.inputModel.inputKey(normalizeShortcutKey(item.chord), down: down, press: false);
+            });
+      }
+    }
     layouts.refresh();
   }
 
   Future<void> edit(BuildContext context) async {
+    runner.stop();
     final result = await Navigator.of(context).push<FloatingLayouts>(
         MaterialPageRoute(
             builder: (_) =>
@@ -80,6 +114,30 @@ class PeerFloatingKeys {
           color: Colors.white,
           icon: Icon(_hidden.value ? Icons.visibility_off : Icons.visibility),
           onPressed: () => _hidden.value = !_hidden.value,
+        );
+      });
+
+  Widget slotButton(BuildContext context) => Obx(() {
+        final config = layouts.value;
+        if (!config.enabled) return const SizedBox.shrink();
+        final orientation = MediaQuery.orientationOf(context);
+        return PopupMenuButton<int>(
+          tooltip: '切换悬浮方案',
+          icon: Icon([Icons.looks_one, Icons.looks_two, Icons.looks_3][config.slot],
+              color: Colors.white),
+          onSelected: (slot) async {
+            if (slot == config.slot || !_allowed) return;
+            runner.stop();
+            final next = FloatingLayouts.decode(config.encode())..slot = slot;
+            await bind.mainSetLocalOption(key: _option, value: next.encode());
+            _hidden.value = false;
+            layouts.value = next;
+          },
+          itemBuilder: (_) => [
+            for (var slot = 0; slot < 3; slot++)
+              CheckedPopupMenuItem(value: slot, checked: slot == config.slot,
+                  child: Text('方案 ${slot + 1} · ${config.count(slot, orientation)} 键')),
+          ],
         );
       });
 

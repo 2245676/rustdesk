@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../widgets/floating_keys.dart';
+import '../widgets/key_presets.dart';
 
 class FloatingKeysPage extends StatefulWidget {
   const FloatingKeysPage(
@@ -23,6 +24,29 @@ class _FloatingKeysPageState extends State<FloatingKeysPage> {
   void _notice(String message) => ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(message)));
+
+  Future<void> _preset() async {
+    final orientation = MediaQuery.orientationOf(context);
+    final target = keys;
+    final preset = await pickKeyPreset(context, target.isNotEmpty);
+    if (!mounted || preset == null) return;
+    final previous = target.toList();
+    final enabled = draft.enabled;
+    setState(() {
+      target..clear()..addAll(preset.layout(orientation));
+      draft.enabled = true;
+    });
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text('已载入${preset.label}模板，保存后生效'),
+        action: SnackBarAction(label: '撤销模板', onPressed: () {
+          if (!mounted) return;
+          setState(() {
+            target..clear()..addAll(previous);
+            draft.enabled = enabled;
+          });
+        })));
+  }
 
   Future<void> _add() async {
     final target = keys;
@@ -163,12 +187,17 @@ class _FloatingKeysPageState extends State<FloatingKeysPage> {
         keys.where((key) => widget.actions.containsKey(key.ref)).length;
     return Scaffold(
       appBar: AppBar(title: const Text('悬浮按键'), actions: [
+        IconButton(tooltip: '模板库', onPressed: _preset,
+            icon: const Icon(Icons.dashboard_customize_outlined)),
         Switch(
             value: draft.enabled,
             onChanged: (v) => setState(() => draft.enabled = v)),
         IconButton(
             tooltip: '保存',
-            onPressed: () => Navigator.pop(context, draft),
+            onPressed: () {
+              ScaffoldMessenger.of(context).hideCurrentSnackBar();
+              Navigator.pop(context, draft);
+            },
             icon: const Icon(Icons.check)),
       ]),
       body: SafeArea(
@@ -225,6 +254,9 @@ class _FloatingKeysPageState extends State<FloatingKeysPage> {
                           Text(keys.isEmpty ? '为这台设备单独设置按键' : '原快捷键已更改，请重新添加',
                               style: const TextStyle(color: Colors.white)),
                           const SizedBox(height: 14),
+                          TextButton.icon(onPressed: _preset,
+                              icon: const Icon(Icons.dashboard_outlined),
+                              label: const Text('使用模板')),
                           FilledButton.icon(
                               onPressed: _add,
                               icon: const Icon(Icons.add),
