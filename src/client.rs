@@ -662,14 +662,16 @@ impl Client {
         }
     }
 
-    fn relay_race_ms(_conn_type: ConnType, _setup_ms: u64) -> u64 {
+    fn relay_race_ms(_conn_type: ConnType, _setup_ms: u64, _interface: &impl Interface) -> u64 {
         #[cfg(target_os = "android")]
         if _conn_type == ConnType::DEFAULT_CONN
             && LocalConfig::get_option(keys::OPTION_RELAY_FALLBACK_DELAY)
                 .trim()
                 .is_empty()
         {
-            return android_link::preference_ms(_setup_ms);
+            let window = android_link::preference_ms(_setup_ms);
+            let scene = _interface.get_lch().read().unwrap().android_scene();
+            return scene.map_or(window, |s| s.window(window));
         }
         Self::relay_fallback_delay_ms()
     }
@@ -1229,7 +1231,7 @@ impl Client {
                                 race_transports_prefer_webrtc(
                                     webrtc_fut,
                                     connect_futures,
-                                    Self::relay_race_ms(conn_type, rtt.as_millis() as u64),
+                                    Self::relay_race_ms(conn_type, rtt.as_millis() as u64, &interface),
                                     |result| result.3,
                                 )
                                 .await
@@ -1575,7 +1577,7 @@ impl Client {
                 race_transports_prefer_webrtc(
                     webrtc_fut,
                     direct_futures,
-                    Self::relay_race_ms(conn_type, punch_time_used),
+                    Self::relay_race_ms(conn_type, punch_time_used, &interface),
                     |r| r.3,
                 )
                 .await
@@ -3492,25 +3494,35 @@ impl LoginConfigHandler {
     }
 
     #[cfg(target_os = "android")]
+    fn android_scene(&self) -> Option<android_link::Scene> {
+        android_link::Scene::parse(self.ui_flutter.get("xn-scene")?)
+    }
+
+    #[cfg(target_os = "android")]
     fn prepare_android_stream(&self, msg: &mut OptionMessage) {
         use base::message_proto::supported_decoding::PreferCodec;
+        let scene = self.android_scene();
         if self.conn_type != ConnType::DEFAULT_CONN
             || self.image_quality != "balanced"
-            || !self.ui_flutter.get("xn-low-latency").is_some_and(|v| v == "Y")
+            || (scene.is_none() && !self.ui_flutter.get("xn-low-latency").is_some_and(|v| v == "Y"))
         {
             return;
         }
         // Apply the existing low latency budget to the first keyframe too.
-        msg.custom_image_quality = android_link::FrameBudget::default().profile().quality << 8;
+        let initial = android_link::FrameBudget::default().profile();
+        msg.custom_image_quality = scene.map_or(initial, |s| s.adapt(initial)).quality << 8;
         let Some(decoding) = msg.supported_decoding.as_mut() else { return };
         if decoding.prefer.enum_value() != Ok(PreferCodec::Auto)
             || decoding.prefer_chroma.enum_value() != Ok(base::message_proto::Chroma::I420)
         {
             return;
         }
-        if let Some(hevc) = android_link::prefer_hevc(
+        let preferred = scene.and_then(|s| s.hevc).filter(|hevc| {
+            if *hevc { decoding.ability_h265 > 0 } else { decoding.ability_h264 > 0 }
+        });
+        if let Some(hevc) = preferred.or_else(|| android_link::prefer_hevc(
             self.direct, decoding.ability_h264 > 0, decoding.ability_h265 > 0,
-        ) {
+        )) {
             decoding.prefer = if hevc { PreferCodec::H265 } else { PreferCodec::H264 }.into();
         }
     }

@@ -878,6 +878,7 @@ Future<List<TRadioMenu<String>>> toolbarImageQuality(
   onChanged(String? value) async {
     if (value == null) return;
     await bind.sessionSetImageQuality(sessionId: ffi.sessionId, value: value);
+    ffi.ffiModel.androidSessionLink?.trace.quality = value;
   }
 
   return _registerRadioMenuShortcuts(ffi, [

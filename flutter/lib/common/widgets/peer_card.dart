@@ -10,6 +10,7 @@ import 'package:get/get.dart';
 import 'package:provider/provider.dart';
 
 import '../../common.dart';
+import '../../mobile/pages/smart_connection_page.dart';
 import '../../common/formatter/id_formatter.dart';
 import '../../models/peer_model.dart';
 import '../../models/platform_model.dart';
@@ -599,6 +600,15 @@ abstract class BasePeerCard extends StatelessWidget {
     menuItems.add(MenuEntryDivider<String>());
     menuItems.add(_requestApprovalAction(context));
     // menuItems.add(await _openNewConnInOptAction(peer.id));
+    if (isAndroid && !bind.isDisableSettings()) {
+      menuItems.add(MenuEntryButton<String>(
+        childBuilder: (TextStyle? style) => Text('智能连接', style: style),
+        proc: () => Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => SmartConnectionPage(peer: peer.id))),
+        padding: menuPadding,
+        dismissOnClicked: true,
+      ));
+    }
     if (!isWeb) {
       menuItems.add(await _forceAlwaysRelayAction(peer.id));
     }

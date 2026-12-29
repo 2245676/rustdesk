@@ -1622,17 +1622,21 @@ impl<T: InvokeUiSession> Remote<T> {
 
     #[cfg(target_os = "android")]
     async fn update_latency_profile(&mut self, peer: &mut Stream) {
-        let (balanced, enabled) = {
+        let (balanced, enabled, scene) = {
             let lc = self.handler.lc.read().unwrap();
             (lc.conn_type == ConnType::DEFAULT_CONN && lc.image_quality == "balanced",
-             lc.ui_flutter.get("xn-low-latency").is_some_and(|v| v == "Y"))
+             lc.ui_flutter.get("xn-low-latency").is_some_and(|v| v == "Y"), lc.android_scene())
         };
         if !balanced {
             // A manual preset already sent its own quality. Never overwrite it.
             self.frame_budget.applied = None;
             return;
         }
-        let next = enabled.then(|| self.frame_budget.profile());
+        let next = if let Some(scene) = scene {
+            Some(scene.adapt(self.frame_budget.profile()))
+        } else {
+            enabled.then(|| self.frame_budget.profile())
+        };
         if next == self.frame_budget.applied {
             return;
         }

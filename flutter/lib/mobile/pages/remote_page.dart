@@ -29,7 +29,7 @@ import '../widgets/custom_shortcuts.dart';
 import '../widgets/custom_shortcuts_settings.dart';
 import '../widgets/peer_floating_keys.dart';
 import '../remote_session_lifecycle.dart';
-import '../session_link.dart';
+import '../smart_store.dart';
 import '../widgets/session_link_sheet.dart';
 import '../widgets/precision_pad.dart';
 
@@ -143,7 +143,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         onExit: _exitStaleSession,
       );
       gFFI.ffiModel.androidRemoteSessionLifecycle = _sessionLifecycle;
-      gFFI.ffiModel.androidSessionLink = SessionLink()..onProfile = _adaptResolution;
+      gFFI.ffiModel.androidSessionLink = SmartStore.start(widget.id)
+        ..onProfile = _adaptResolution;
     }
     gFFI.start(
       widget.id,
@@ -169,6 +170,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         .changeCurrentKey(MessageKey(widget.id, ChatModel.clientModeID));
     _blockableOverlayState.applyFfi(gFFI);
     gFFI.imageModel.addCallbackOnFirstImage((String peerId) {
+      if (isAndroid) SmartStore.captureQuality();
       gFFI.recordingModel
           .updateStatus(bind.sessionGetIsRecording(sessionId: gFFI.sessionId));
       if (gFFI.recordingModel.start) {
@@ -216,7 +218,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     final display = pi.tryGetDisplayIfNotAllDisplay(display: pi.currentDisplay);
     if (display == null) return;
     final size = link.resolution.update(pi.currentDisplay,
-        (display.width, display.height), link.latencyFps,
+        (display.width, display.height), link.setting.isEmpty ? link.latencyFps : null,
         pi.resolutions.map((r) => (r.width, r.height)));
     if (size != null) {
       bind.sessionChangeResolution(sessionId: sessionId, display: pi.currentDisplay,
@@ -230,6 +232,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     if (identical(gFFI.ffiModel.androidRemoteSessionLifecycle, _sessionLifecycle)) {
       gFFI.ffiModel.androidRemoteSessionLifecycle = null;
+      gFFI.ffiModel.androidSessionLink?.finish();
       gFFI.ffiModel.androidSessionLink?.precision.dispose();
       gFFI.ffiModel.androidSessionLink = null;
     }

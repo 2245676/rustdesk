@@ -4,6 +4,7 @@ import '../../common.dart';
 import '../../consts.dart';
 import '../../models/platform_model.dart';
 import '../network_diagnostics.dart';
+import '../pages/smart_connection_page.dart';
 
 Future<void> showSessionLink(BuildContext context) =>
     showModalBottomSheet<void>(
@@ -145,6 +146,21 @@ class _LinkSheetState extends State<_LinkSheet> {
               _line('登录（含等待确认）', _span(link.loginMs, link.channelMs)),
               _line('登录后等待首帧', _span(link.frameMs, link.loginMs)),
               const Divider(),
+              if (!bind.isDisableSettings() && link.peer.isNotEmpty)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('智能连接'),
+                  subtitle: const Text('一键优化、场景、路径诊断和历史报告'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () async {
+                    await Navigator.of(context).push(MaterialPageRoute(
+                        builder: (_) => SmartConnectionPage(peer: link.peer, link: link)));
+                    if (mounted) _loadMode();
+                  },
+                ),
+              if (link.setting.isNotEmpty)
+                const Text('场景在均衡画质下接管帧率和画质，恢复原设置后可调整低延迟开关。')
+              else
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('智能画质 · 低延迟'),
@@ -160,7 +176,7 @@ class _LinkSheetState extends State<_LinkSheet> {
                     ? null
                     : _setMode,
               ),
-              if (_lowLatency == true && _quality == 'balanced')
+              if (link.setting.isEmpty && _lowLatency == true && _quality == 'balanced')
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('弱网自动调整远端分辨率'),

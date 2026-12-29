@@ -56,7 +56,8 @@ class _NetworkDiagnosticsPageState extends State<NetworkDiagnosticsPage> {
 
   Future<void> _copy() async {
     final report =
-        ['XNRemote · 网络诊断', for (final row in _rows) row.report].join('\n');
+        ['XNRemote · 网络诊断', ...diagnosticAdvice(_rows),
+          for (final row in _rows) row.report].join('\n');
     await Clipboard.setData(ClipboardData(text: report));
     if (mounted) {
       ScaffoldMessenger.of(context)
@@ -112,6 +113,11 @@ class _NetworkDiagnosticsPageState extends State<NetworkDiagnosticsPage> {
           ]),
         ),
         const SizedBox(height: 10),
+        if (!_busy)
+          Card(child: ListTile(
+            title: const Text('智能诊断 · 建议'),
+            subtitle: Text(diagnosticAdvice(_rows).join('\n\n')),
+          )),
         if (!_busy)
           for (final row in _rows) _checkTile(row),
       ])),

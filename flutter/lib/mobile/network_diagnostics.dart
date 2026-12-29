@@ -6,6 +6,40 @@ const _timeout = Duration(seconds: 5);
 
 enum CheckState { ok, warning, failed, info }
 
+List<String> diagnosticAdvice(List<NetworkCheck> rows) {
+  final tips = <String>{};
+  final wsOk = rows.any((r) => r.name.startsWith('ID ') &&
+      r.name.endsWith('握手') && r.state == CheckState.ok);
+  for (final row in rows) {
+    final name = row.name;
+    if (name == '代理已配置') {
+      tips.add('使用代理时已跳过直连探测，请先确认代理能访问服务器。');
+    } else if (name == 'ID UDP') {
+      tips.add('普通 UDP 已禁用，传统打洞会受限。WebRTC 使用独立通道。');
+    } else if (name.startsWith('ID UDP ·') && row.state != CheckState.ok) {
+      tips.add(wsOk
+          ? 'ID WebSocket 握手成功。UDP 未响应不代表中继不可用，也不能据此判定会话丢包。'
+          : 'ID 服务器未回应 UDP 探测，请核对 NAT 测试支持、UDP 端口转发和防火墙。');
+    } else if (row.state == CheckState.failed || row.state == CheckState.warning) {
+      if (name.endsWith('DNS')) {
+        tips.add('优先检查服务器域名和 DNS。解析失败时端口测试也可能失败。');
+      } else if (name == '服务器公钥') {
+        tips.add('公钥格式异常，请与服务器提供的公钥逐字核对，不要填写私钥。');
+      } else if (name.contains(' TCP ·')) {
+        tips.add('$name 不可达，请核对服务监听、TCP 端口映射和防火墙。');
+      } else if (name.endsWith('握手')) {
+        tips.add('$name 失败，请核对反向代理的 WebSocket 转发、路径与证书。');
+      } else if (name == 'API') {
+        tips.add('API 异常可能影响登录，远控连通性请另看 ID 和中继检测。');
+      } else {
+        tips.add('$name · ${row.detail}');
+      }
+    }
+  }
+  if (tips.isEmpty) tips.add('当前检查未定位到故障。若持续中继，请从设备菜单进入智能连接，检查强制中继及历史路径。');
+  return tips.toList();
+}
+
 class NetworkCheck {
   const NetworkCheck(this.name, this.detail, this.state, [this.ms]);
   final String name;

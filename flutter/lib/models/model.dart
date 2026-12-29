@@ -352,7 +352,8 @@ class FfiModel with ChangeNotifier {
       } else if (name == 'sync_platform_additions') {
         handlePlatformAdditions(evt, sessionId, peerId);
       } else if (name == 'connection_ready') {
-        androidSessionLink?.channelReady();
+        androidSessionLink?.channelReady(
+            direct: evt['direct'] == 'true', stream: evt['stream_type'] ?? '');
         setConnectionType(peerId, evt['secure'] == 'true',
             evt['direct'] == 'true', evt['stream_type'] ?? '');
         resetRestartReconnectState();
@@ -404,7 +405,7 @@ class FfiModel with ChangeNotifier {
         parent.target?.serverModel.onClientRemove(evt);
       } else if (name == 'update_quality_status') {
         androidSessionLink?.sample(evt['delay'] as String?);
-        androidSessionLink?.updateProfile(evt);
+        androidSessionLink?.updateProfile(evt, display: pi.currentDisplay);
         parent.target?.qualityMonitorModel.updateQualityStatus(evt);
       } else if (name == 'update_block_input_state') {
         updateBlockInputState(evt, peerId);
@@ -913,6 +914,12 @@ class FfiModel with ChangeNotifier {
             (type == 'restarting-show' && title == 'Connecting...'))) {
       _androidDocumentPickerInterruptedConnection = true;
       return;
+    }
+
+    if (androidSessionLink?.frameMs != null &&
+        (title == 'Connection Error' ||
+            (type == 'restarting-show' && title == 'Connecting...'))) {
+      androidSessionLink?.trace.interrupted = true;
     }
 
     // Disable relative mouse mode on any error-type message to ensure cursor is released.

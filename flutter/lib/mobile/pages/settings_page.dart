@@ -23,6 +23,7 @@ import '../widgets/dialog.dart';
 import 'home_page.dart';
 import 'mobile_keyboard_shortcuts_page.dart';
 import 'network_diagnostics_page.dart';
+import 'smart_connection_page.dart';
 import 'scan_page.dart';
 
 class SettingsPage extends StatefulWidget implements PageShape {
@@ -783,6 +784,13 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
               leading: const Icon(Icons.monitor_heart_outlined),
               onPressed: (context) => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const NetworkDiagnosticsPage())),
+            ),
+          if (isAndroid && !disabledSettings && !_hideNetwork)
+            SettingsTile(
+              title: const Text('连接历史与性能报告'),
+              leading: const Icon(Icons.insights),
+              onPressed: (context) => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const SmartConnectionPage())),
             ),
           if (!_hideNetwork && !_hideProxy)
             SettingsTile(

@@ -19,6 +19,67 @@ pub struct StreamProfile {
     pub quality: i32,
 }
 
+#[derive(Clone, Copy)]
+pub struct Scene {
+    target: StreamProfile,
+    pub hevc: Option<bool>,
+    route: Option<bool>,
+}
+
+impl Scene {
+    pub fn parse(value: &str) -> Option<Self> {
+        let mut parts = value.split(':');
+        let first = parts.next()?;
+        let auto = first == "auto";
+        let mode = if auto { parts.next()? } else { first };
+        let (fps, quality, mut hevc) = match mode {
+            "office" => (24, 33, None),
+            "game" => (30, 24, Some(false)),
+            "video" => (30, 38, Some(true)),
+            "weak" => (18, 15, Some(true)),
+            "saver" => (12, 11, Some(true)),
+            _ => return None,
+        };
+        let mut route = None;
+        if auto {
+            hevc = match parts.next()? {
+                "h264" => Some(false),
+                "h265" => Some(true),
+                "-" => hevc,
+                _ => return None,
+            };
+            route = match parts.next()? {
+                "direct" => Some(true),
+                "relay" => Some(false),
+                "-" => None,
+                _ => return None,
+            };
+        }
+        if parts.next().is_some() {
+            return None;
+        }
+        Some(Self { target: StreamProfile { fps, quality }, hevc, route })
+    }
+
+    pub fn window(self, default: u64) -> u64 {
+        match self.route {
+            Some(true) => (default + 400).min(2500),
+            Some(false) => default.saturating_sub(250).max(900),
+            None => default,
+        }
+    }
+
+    pub fn adapt(self, network: StreamProfile) -> StreamProfile {
+        if network.fps == 30 {
+            return self.target;
+        }
+        StreamProfile {
+            fps: network.fps.min(self.target.fps),
+            quality: network.quality.min(self.target.quality),
+        }
+    }
+}
+
 impl FrameBudget {
     pub fn sample(&mut self, delay: u32) {
         if delay == 0 {
@@ -70,7 +131,8 @@ impl FrameBudget {
     }
 
     pub fn profile(&self) -> StreamProfile {
-        let last = self.applied.map(|p| p.fps);
+        // A 24 FPS office scene is not evidence of previous network pressure.
+        let last = self.applied.filter(|p| p.quality <= 19).map(|p| p.fps);
         if self.congestion >= 9 || (last == Some(15) && self.congestion >= 8) {
             StreamProfile { fps: 15, quality: 12 }
         } else if self.congestion >= 4 || (last == Some(24) && self.congestion >= 2) {
@@ -156,6 +218,24 @@ impl Handover {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scenes_adapt_without_raising_a_constrained_budget() {
+        let normal = FrameBudget::default().profile();
+        let slow = StreamProfile { fps: 15, quality: 12 };
+        for (name, fps, quality) in [("office", 24, 33), ("game", 30, 24),
+            ("video", 30, 38), ("weak", 18, 15), ("saver", 12, 11)] {
+            let scene = Scene::parse(name).unwrap();
+            assert_eq!(scene.adapt(normal), StreamProfile { fps, quality });
+            assert!(scene.adapt(slow).fps <= slow.fps);
+            assert!(scene.adapt(slow).quality <= slow.quality);
+        }
+        let learned = Scene::parse("auto:office:h265:direct").unwrap();
+        assert_eq!(learned.window(1400), 1800);
+        assert_eq!(learned.hevc, Some(true));
+        assert_eq!(Scene::parse("auto:game:-:relay").unwrap().window(950), 900);
+        assert!(Scene::parse("auto:unknown:h264:direct").is_none());
+    }
 
     #[test]
     fn move_burst_ends_at_click() {
