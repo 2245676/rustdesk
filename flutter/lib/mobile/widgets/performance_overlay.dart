@@ -153,7 +153,7 @@ class _LinkOverlayState extends State<LinkOverlay> {
                                                     FittedBox(
                                                         fit: BoxFit.scaleDown,
                                                         child: Text(
-                                                            '解码 ${link.decodeTime} · 渲染 ${link.rasterTime} ${widget.labels.ms}')),
+                                                            '解码 ${link.decodeTime} · 渲染 ${link.rasterTime} · 准备 ${link.prepareTime} ${widget.labels.ms}')),
                                                     FittedBox(
                                                         fit: BoxFit.scaleDown,
                                                         child: Text(widget.labels.metrics(

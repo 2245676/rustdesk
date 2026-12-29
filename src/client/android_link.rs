@@ -28,6 +28,9 @@ pub struct FrameBudget {
     pressure: u8,
     capped: bool,
     congestion: u8,
+    input: bool,
+    good_rtt: bool,
+    clear_interval: bool,
     pub applied: Option<StreamProfile>,
 }
 
@@ -101,10 +104,12 @@ impl Scene {
 impl FrameBudget {
     pub fn sample(&mut self, delay: u32) {
         if delay == 0 {
+            self.good_rtt = false;
             return;
         }
         let previous = self.previous.replace(delay).unwrap_or(delay);
         let change = previous.abs_diff(delay);
+        self.good_rtt = delay < 110 && change < 65;
         // A sharp fall back to normal is recovery, not a second congestion spike.
         if delay < 110 {
             let recovery = if change < 65 { 2 } else { 0 };
@@ -138,6 +143,24 @@ impl FrameBudget {
         } else {
             fps
         }
+    }
+
+    pub fn note_input(&mut self) {
+        self.input = self.applied.is_some();
+    }
+
+    // Consume both signals once per status tick, even if decoder FPS is unavailable.
+    pub fn interaction(&mut self, direct: bool, queued: usize, decoding: bool) -> (bool, bool) {
+        let input = std::mem::take(&mut self.input);
+        let fresh = std::mem::take(&mut self.good_rtt);
+        let active = self.applied.filter(|p| {
+            direct && decoding && !self.capped && p.fps >= 24 && p.quality > 19
+        });
+        let clear = active.is_some() && fresh && queued == 0;
+        let recover = input && clear && self.clear_interval;
+        self.clear_interval = clear;
+        let backlog = input && active.is_some_and(|p| queued >= p.fps.div_ceil(4));
+        (recover, backlog)
     }
 
     pub fn refresh_threshold(&self, decode_fps: usize, capacity: usize) -> usize {
@@ -312,6 +335,40 @@ mod tests {
         assert_eq!(budget.refresh_threshold(60, 120), 60);
         budget.applied = Some(budget.profile());
         assert_eq!(budget.refresh_threshold(60, 120), 15);
+    }
+
+    #[test]
+    fn recovery_needs_two_clear_intervals_and_current_input() {
+        let mut budget = FrameBudget::default();
+        budget.applied = Some(budget.profile());
+        let mut tick = |input, delay: Option<u32>| {
+            if input { budget.note_input(); }
+            if let Some(ms) = delay { budget.sample(ms); }
+            budget.interaction(true, 0, true).0
+        };
+        assert!(!tick(true, Some(50)));
+        assert!(tick(true, Some(55)));
+        assert!(!tick(false, Some(55)));
+        assert!(!tick(true, None));
+        assert!(!tick(true, Some(50)));
+        assert!(!tick(true, Some(160)));
+    }
+
+    #[test]
+    fn interactive_backlog_requires_a_direct_eligible_stream() {
+        let mut budget = FrameBudget::default();
+        let normal = budget.profile();
+        for (mode, direct, queued, backlog) in [
+            ("game", true, 7, false), ("game", true, 8, true),
+            ("office", true, 6, true), ("office", false, 8, false),
+            ("saver", true, 9, false), ("weak", true, 9, false),
+            ("", true, 9, false),
+        ] {
+            budget.applied = Scene::parse(mode).map(|s| s.adapt(normal));
+            budget.note_input();
+            assert_eq!(budget.interaction(direct, queued, true), (false, backlog));
+            assert_eq!(budget.interaction(direct, queued, true), (false, false));
+        }
     }
 
     #[test]

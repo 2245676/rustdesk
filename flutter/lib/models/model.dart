@@ -1994,8 +1994,15 @@ class ImageModel with ChangeNotifier {
   }
 
   onRgba(int display, Uint8List rgba) async {
+    final link = parent.target?.ffiModel.androidSessionLink;
+    final attempt = link?.attempts;
+    final startedUs = link?.imageClock;
+    final previous = _image;
     try {
       await decodeAndUpdate(display, rgba);
+      if (link != null && _image != null && !identical(previous, _image)) {
+        link.imagePrepared(attempt!, startedUs!);
+      }
     } catch (e) {
       debugPrint('onRgba error: $e');
     }

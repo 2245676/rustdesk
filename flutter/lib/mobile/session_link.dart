@@ -40,11 +40,15 @@ class SessionLink {
   VoidCallback? onProfile;
 
   void updateProfile(Map<String, dynamic> event, {int display = 0}) {
-    trace.video(event['codec_format'], event['fps'], display);
     if (event['speed']?.toString().isEmpty != false) return;
     if (_finished) return;
+    trace.video(event['codec_format'], event['fps'], display);
     final decoded = int.tryParse(event['decode_us']?.toString() ?? '');
     decodeUs = decoded != null && decoded > 0 ? decoded : null;
+    prepareUs = _lastPrepareUs;
+    _lastPrepareUs = null;
+    imagesReady = _imageCount;
+    _imageCount = 0;
     rasterUs = _lastRasterUs;
     _lastRasterUs = null;
     final received = int.tryParse(event['received_bytes'] ?? '');
@@ -70,6 +74,16 @@ class SessionLink {
   final _clock = Stopwatch()..start();
   int? channelMs, loginMs, frameMs;
   int? submittedMs, decodeUs, rasterUs, _lastRasterUs;
+  int? prepareUs, _lastPrepareUs;
+  int imagesReady = 0, _imageCount = 0;
+
+  int get imageClock => _clock.elapsedMicroseconds;
+
+  void imagePrepared(int attempt, int startedUs) {
+    if (_finished || attempt != attempts) return;
+    _lastPrepareUs = imageClock - startedUs;
+    _imageCount++;
+  }
 
   void rasterSample(int us) {
     if (!_finished && us > 0 && frameMs != null) _lastRasterUs = us;
@@ -82,6 +96,7 @@ class SessionLink {
   }
 
   String get decodeTime => _time(decodeUs);
+  String get prepareTime => _time(prepareUs);
   String get rasterTime => _time(rasterUs);
   int? get loginDuration {
     final start = channelMs, end = loginMs;
@@ -96,6 +111,8 @@ class SessionLink {
   void reconnect() {
     finish();
     submittedMs = decodeUs = rasterUs = _lastRasterUs = null;
+    prepareUs = _lastPrepareUs = null;
+    imagesReady = _imageCount = 0;
     meter.reset();
     trace = LinkTrace(trace.device, SmartScene.parse(setting))..network = meter.network;
     _finished = false;

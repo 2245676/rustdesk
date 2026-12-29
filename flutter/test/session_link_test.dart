@@ -8,20 +8,28 @@ void main() {
       ..loggedIn()
       ..firstImage()
       ..imageSubmitted(1)
+      ..imagePrepared(1, 0)
       ..rasterSample(3200)
       ..updateProfile({'speed': '2kB/s', 'decode_us': '12700'});
     expect(link.submittedMs, greaterThanOrEqualTo(link.frameMs!));
     expect(link.decodeTime, '12.7');
+    expect(link.imagesReady, 1);
+    expect(link.prepareTime, isNot('—'));
     expect(link.rasterTime, '3.2');
     link.updateProfile({'delay': '32'});
     expect(link.decodeTime, '12.7');
     link.updateProfile({'speed': '0B/s'});
     expect(link.decodeTime, '—');
+    expect(link.imagesReady, 0);
+    expect(link.prepareTime, '—');
     expect(link.rasterTime, '—');
     link.reconnect();
     link.loggedIn();
     link.firstImage();
     link.imageSubmitted(1);
+    link.imagePrepared(1, 0);
+    link.updateProfile({'speed': '2kB/s'});
+    expect(link.imagesReady, 0);
     expect(link.submittedMs, isNull);
   });
 

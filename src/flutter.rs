@@ -48,6 +48,9 @@ const CORE_MAIN_EXIT_FAILURE: i32 = 1;
 // pub(crate) const APP_TYPE_DESKTOP_FILE_TRANSFER: &str = "file transfer";
 // pub(crate) const APP_TYPE_DESKTOP_PORT_FORWARD: &str = "port forward";
 
+#[cfg(any(target_os = "android", test))]
+mod android_frame;
+
 pub type FlutterSession = Arc<Session<FlutterHandler>>;
 
 lazy_static::lazy_static! {
@@ -252,6 +255,8 @@ enum RenderType {
 
 #[derive(Clone)]
 pub struct FlutterHandler {
+    #[cfg(target_os = "android")]
+    android_remote: bool,
     // ui session id -> display handler data
     session_handlers: Arc<RwLock<HashMap<SessionID, SessionHandler>>>,
     display_rgbas: Arc<RwLock<HashMap<usize, RgbaData>>>,
@@ -262,6 +267,8 @@ pub struct FlutterHandler {
 impl Default for FlutterHandler {
     fn default() -> Self {
         Self {
+            #[cfg(target_os = "android")]
+            android_remote: false,
             session_handlers: Default::default(),
             display_rgbas: Default::default(),
             peer_info: Default::default(),
@@ -274,6 +281,8 @@ impl Default for FlutterHandler {
 
 #[derive(Default, Clone)]
 struct RgbaData {
+    #[cfg(target_os = "android")]
+    pending: android_frame::Pending,
     // SAFETY: [rgba] is guarded by [rgba_valid], and it's safe to reach [rgba] with `rgba_valid == true`.
     // We must check the `rgba_valid` before reading [rgba].
     data: Vec<u8>,
@@ -1112,6 +1121,14 @@ impl InvokeUiSession for FlutterHandler {
 
     #[inline]
     fn get_rgba(&self, _display: usize) -> *const u8 {
+        #[cfg(target_os = "android")]
+        if self.android_remote {
+            let mut frames = self.display_rgbas.write().unwrap();
+            return frames
+                .get_mut(&_display)
+                .filter(|f| f.valid)
+                .map_or(std::ptr::null(), |f| f.pending.borrow(&f.data));
+        }
         if let Some(rgba_data) = self.display_rgbas.read().unwrap().get(&_display) {
             if rgba_data.valid {
                 return rgba_data.data.as_ptr();
@@ -1214,19 +1231,33 @@ impl InvokeUiSession for FlutterHandler {
 impl FlutterHandler {
     #[inline]
     fn on_rgba_soft_render(&self, display: usize, rgba: &mut scrap::ImageRgb) {
-        // If the current rgba is not fetched by flutter, i.e., is valid.
-        // We give up sending a new event to flutter.
         let mut rgba_write_lock = self.display_rgbas.write().unwrap();
         if let Some(rgba_data) = rgba_write_lock.get_mut(&display) {
             if rgba_data.valid {
+                #[cfg(target_os = "android")]
+                if self.android_remote {
+                    rgba_data.pending.replace_unread(
+                        &mut rgba_data.data,
+                        &mut rgba.raw,
+                        (rgba.w, rgba.h),
+                    );
+                }
                 return;
             } else {
                 rgba_data.valid = true;
+            }
+            #[cfg(target_os = "android")]
+            if self.android_remote {
+                rgba_data.pending = android_frame::Pending::new(rgba.w, rgba.h);
             }
             // Return the rgba buffer to the video handler for reusing allocated rgba buffer.
             std::mem::swap::<Vec<u8>>(&mut rgba.raw, &mut rgba_data.data);
         } else {
             let mut rgba_data = RgbaData::default();
+            #[cfg(target_os = "android")]
+            if self.android_remote {
+                rgba_data.pending = android_frame::Pending::new(rgba.w, rgba.h);
+            }
             std::mem::swap::<Vec<u8>>(&mut rgba.raw, &mut rgba_data.data);
             rgba_data.valid = true;
             rgba_write_lock.insert(display, rgba_data);
@@ -1361,6 +1392,11 @@ pub fn session_add(
     };
 
     let session: Session<FlutterHandler> = Session {
+        #[cfg(target_os = "android")]
+        ui_handler: FlutterHandler {
+            android_remote: conn_type == ConnType::DEFAULT_CONN,
+            ..Default::default()
+        },
         password: preset_password,
         server_keyboard_enabled: Arc::new(RwLock::new(true)),
         server_file_transfer_enabled: Arc::new(RwLock::new(true)),

@@ -909,6 +909,10 @@ impl<T: InvokeUiSession> Remote<T> {
                     return true;
                 }
                 match &msg.union {
+                    #[cfg(target_os = "android")]
+                    Some(message::Union::MouseEvent(_) | message::Union::KeyEvent(_)) => {
+                        self.frame_budget.note_input();
+                    }
                     Some(message::Union::Cliprdr(_)) if !self.is_connected => {
                         log::debug!("Discarding outgoing file clipboard message before login");
                         return true;
@@ -1707,6 +1711,13 @@ impl<T: InvokeUiSession> Remote<T> {
             .map(|v| *v.1.decode_fps.read().unwrap())
             .min()
             .flatten();
+        let idle_threshold = 3;
+        #[cfg(target_os = "android")]
+        let (idle_threshold, backlog) = {
+            let (recover, backlog) =
+                self.frame_budget.interaction(direct, max_queue_len, min_decode_fps.is_some());
+            (if recover { 1 } else { idle_threshold }, backlog)
+        };
         let Some(min_decode_fps) = min_decode_fps else {
             return;
         };
@@ -1753,7 +1764,7 @@ impl<T: InvokeUiSession> Remote<T> {
             }
             if len <= 1 {
                 ctl.idle_counter += 1;
-                if ctl.idle_counter > 3 && last_auto_fps + 3 <= limited_fps {
+                if ctl.idle_counter > idle_threshold && last_auto_fps + 3 <= limited_fps {
                     return Some(true);
                 }
             }
@@ -1767,12 +1778,19 @@ impl<T: InvokeUiSession> Remote<T> {
         let should_increase = !should_decrease && trendings.iter().any(|v| *v == Some(true));
         #[cfg(target_os = "android")]
         let should_decrease = should_decrease
+            || backlog
             || (network_cap && last_auto_fps.is_some_and(|fps| fps > limited_fps));
         if last_auto_fps.is_none() || should_decrease || should_increase {
             // limited_fps to ensure decoding is faster than encoding
             let mut auto_fps = limited_fps;
             if should_decrease && limited_fps < max_queue_len {
                 auto_fps = limited_fps / 2;
+            }
+            #[cfg(target_os = "android")]
+            if backlog {
+                auto_fps = auto_fps
+                    .min(limited_fps * 3 / 4)
+                    .min(last_auto_fps.unwrap_or(custom_fps));
             }
             if auto_fps < 1 {
                 auto_fps = 1;

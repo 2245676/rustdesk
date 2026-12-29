@@ -1006,7 +1006,9 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     final link = gFFI.ffiModel.androidSessionLink;
     return Stack(children: [
       Positioned.fill(child: link == null ? body : Listener(
-        onPointerDown: (_) => link.interaction(), child: body)),
+        onPointerDown: (_) => link.interaction(),
+        // Cursor and overlay changes should not repaint a static remote image.
+        child: RepaintBoundary(child: body))),
       if (_floatingKeys != null && link != null)
         _floatingKeys!.withToolbar(toolbar, AnimatedBuilder(
           animation: Listenable.merge([_tools, link.meter]),

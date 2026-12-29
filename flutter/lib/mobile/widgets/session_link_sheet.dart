@@ -153,8 +153,10 @@ class _LinkSheetState extends State<_LinkSheet> {
               _line('登录后等待首帧', elapsed(link.frameMs, link.loginMs)),
               _line('首图回调至界面提交', elapsed(link.submittedMs, link.frameMs)),
               _line('视频解码（含格式转换）', '${link.decodeTime} ${labels.ms}'),
+              _line('画面准备（像素转图像）', '${link.prepareTime} ${labels.ms}'),
+              _line('本轮完成的图像', '${link.imagesReady} 帧'),
               _line('界面渲染（光栅化）', '${link.rasterTime} ${labels.ms}'),
-              const Text('解码与渲染独立采样，无新样本时显示横线。界面提交不含屏幕刷新。'),
+              const Text('各段独立采样，约每秒更新，无耗时样本时显示横线。图像准备完成不代表屏幕已刷新。'),
               const Divider(),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
