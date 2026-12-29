@@ -5,9 +5,12 @@ import '../../common.dart';
 import '../../consts.dart';
 import '../../models/platform_model.dart';
 import '../connection_insights.dart';
+import '../link_service.dart';
+import '../link_tools.dart';
 import '../session_link.dart';
 import '../smart_store.dart';
 import '../widgets/scene_panel.dart';
+import '../widgets/profile_transfer.dart';
 import 'network_diagnostics_page.dart';
 
 class SmartConnectionPage extends StatefulWidget {
@@ -25,6 +28,17 @@ class _SmartConnectionPageState extends State<SmartConnectionPage> {
   late String _current =
       widget.peer == null ? '' : SmartStore.setting(widget.peer!);
   bool _busy = false;
+  NetworkKind _network = NetworkKind.unknown;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.peer != null && widget.link == null) {
+      LinkService.network().then((value) {
+        if (mounted) setState(() => _network = value);
+      });
+    }
+  }
 
   Future<bool> _confirm(String title, String body) async =>
       await showDialog<bool>(
@@ -199,6 +213,7 @@ class _SmartConnectionPageState extends State<SmartConnectionPage> {
         .toList();
     final summary = LinkSummary(rows);
     final link = widget.link;
+    final network = link?.meter.network ?? _network;
     return Scaffold(
         appBar: AppBar(title: Text(widget.peer == null ? '连接历史与性能报告' : '智能连接')),
         body: SafeArea(
@@ -211,11 +226,13 @@ class _SmartConnectionPageState extends State<SmartConnectionPage> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           if (_device != null) ...[
+                            Text('当前环境 · ${network.label}   推荐仅参考同类网络'),
                             ScenePanel(
                                 current: _current,
                                 quality: link?.trace.quality,
                                 recommendation: Recommendation.forPeer(
                                     rows, _device!,
+                                    network: network,
                                     liveDelay: link?.delay,
                                     liveJitter: link?.jitter),
                                 choose: _busy || bind.isDisableSettings()
@@ -224,7 +241,10 @@ class _SmartConnectionPageState extends State<SmartConnectionPage> {
                                           _current = await SmartStore.apply(
                                               widget.peer!, link, value);
                                         }, '已保存，仅对此设备生效')),
-                            _diagnosis(summary)
+                            _diagnosis(summary),
+                            if (link == null && !bind.isDisableSettings())
+                              ProfileTransfer(peer: widget.peer!, onRestored: () =>
+                                  setState(() => _current = SmartStore.setting(widget.peer!))),
                           ] else
                             const Padding(
                                 padding: EdgeInsets.all(10),

@@ -2744,10 +2744,13 @@ connect(BuildContext context, String id,
           ),
         );
       } else {
+        final network = isAndroid ? await RemotePage.networkType() : null;
+        if (!context.mounted) return;
         Navigator.push(
           context,
           MaterialPageRoute(
             builder: (BuildContext context) => RemotePage(
+                network: network,
                 id: id,
                 loginMethod: loginMethod,
                 password: password,

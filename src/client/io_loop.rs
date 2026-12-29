@@ -400,9 +400,11 @@ impl<T: InvokeUiSession> Remote<T> {
                                     .and_then(|k| k.peer_silent_for())
                                     .map_or(false, |silent| silent >= KCP_PEER_SILENCE_LIMIT);
                             #[cfg(target_os = "android")]
-                            if conn_type == ConnType::DEFAULT_CONN && self.first_frame
+                            if conn_type == ConnType::DEFAULT_CONN
                                 && !self.handler.is_restarting_remote_device()
-                                && handover.stalled(super::android_link::route_generation(), progressed, std::time::Instant::now())
+                                && ((self.first_frame && handover.stalled(super::android_link::route_generation(), progressed, std::time::Instant::now()))
+                                    || (super::android_link::recover_silent_video(self.first_frame, last_recv_time.elapsed().as_secs(), progressed)
+                                        && LocalConfig::get_option("xn-recovery") == "Y"))
                             {
                                 peer_gone = true;
                             }
@@ -423,6 +425,8 @@ impl<T: InvokeUiSession> Remote<T> {
                             }
                             fps_instant = Instant::now();
                             let mut speed = self.data_count.swap(0, Ordering::Relaxed);
+                            #[cfg(target_os = "android")]
+                            let received_bytes = speed;
                             speed = speed * 1000 / elapsed as usize;
                             let speed = format!("{:.2}kB/s", speed as f32 / 1024 as f32);
 
@@ -449,6 +453,8 @@ impl<T: InvokeUiSession> Remote<T> {
                             self.handler.update_quality_status(QualityStatus {
                                 #[cfg(target_os = "android")]
                                 latency_fps: self.frame_budget.applied.map(|p| p.fps),
+                                #[cfg(target_os = "android")]
+                                received_bytes: Some(received_bytes),
                                 speed: Some(speed),
                                 fps,
                                 chroma,
@@ -1625,7 +1631,7 @@ impl<T: InvokeUiSession> Remote<T> {
         let (balanced, enabled, scene) = {
             let lc = self.handler.lc.read().unwrap();
             (lc.conn_type == ConnType::DEFAULT_CONN && lc.image_quality == "balanced",
-             lc.ui_flutter.get("xn-low-latency").is_some_and(|v| v == "Y"), lc.android_scene())
+             lc.ui_flutter.get("xn-low-latency").is_some_and(|v| v == "Y"), lc.android_stream_scene())
         };
         if !balanced {
             // A manual preset already sent its own quality. Never overwrite it.

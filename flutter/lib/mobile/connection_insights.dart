@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:uuid/uuid.dart';
+import 'link_tools.dart';
 
 enum SmartScene {
   office('办公', '文字清晰 · 24 FPS'),
@@ -87,6 +88,9 @@ int? mean(Iterable<int> numbers) {
 class LinkRecord {
   LinkRecord(
       {required this.device,
+      this.network = NetworkKind.unknown,
+      this.received,
+      this.quotaLimited = false,
       required this.at,
       required this.seconds,
       required this.direct,
@@ -101,6 +105,9 @@ class LinkRecord {
       required this.interrupted,
       required this.samples});
   final String device, transport, codec, quality;
+  final NetworkKind network;
+  final int? received;
+  final bool quotaLimited;
   final DateTime at;
   final int seconds, samples;
   final int? delay, jitter, fps, frame;
@@ -127,11 +134,15 @@ class LinkRecord {
   String get label => '设备 ${device.substring(0, 6).toUpperCase()}';
   String get description =>
       '${at.toLocal().toString().substring(0, 16)} · $seconds 秒 · $route'
+      '\n${network.label} · 接收 ${received == null ? "—" : volume(received!)}'
       '${interrupted ? " · 中断" : ""}\n$transport · $codec · $qualityLabel · ${fps ?? "—"} FPS'
       '\n延迟 ${delay ?? "—"} ms · 抖动 ${jitter ?? "—"} ms · 首帧 ${frame ?? "—"} ms';
 
   Map<String, dynamic> toJson() => {
         'device': device,
+        'network': network.name,
+        'received': received,
+        'quotaLimited': quotaLimited,
         'at': at.millisecondsSinceEpoch,
         'seconds': seconds,
         'direct': direct,
@@ -162,6 +173,9 @@ class LinkRecord {
           }
           records.add(LinkRecord(
               device: key,
+              network: NetworkKind.parse(row['network']),
+              received: row['received'] as int?,
+              quotaLimited: row['quotaLimited'] == true,
               at: DateTime.fromMillisecondsSinceEpoch(row['at']),
               seconds: row['seconds'],
               direct: row['direct'],
@@ -208,6 +222,9 @@ String safeTransport(String? value) => const [
         : '—';
 
 class LinkTrace {
+  NetworkKind network = NetworkKind.unknown;
+  int? received, lastFps;
+  bool quotaLimited = false;
   LinkTrace(this.device, this.scene);
   final String device;
   SmartScene? scene;
@@ -229,6 +246,7 @@ class LinkTrace {
   }
 
   void video(String? format, String? frameMap, int display) {
+    lastFps = null;
     if (format != null && format.isNotEmpty) codec = safeCodec(format);
     if (frameMap == null || frameMap.isEmpty) return;
     try {
@@ -237,6 +255,7 @@ class LinkTrace {
       final value = fps[display.toString()] ??
           (fps.length == 1 ? fps.values.first : null);
       if (value is int && value >= 0 && value <= 1000) {
+        lastFps = value;
         _frames += value;
         _ticks++;
       }
@@ -247,6 +266,9 @@ class LinkTrace {
 
   LinkRecord finish(int elapsedMs, int? frameMs) => LinkRecord(
       device: device,
+      network: network,
+      received: received,
+      quotaLimited: quotaLimited,
       at: DateTime.now(),
       seconds: elapsedMs ~/ 1000,
       direct: direct,
@@ -269,8 +291,10 @@ class Recommendation {
   String get value => 'auto:${mode.name}:$codec:$route';
 
   static Recommendation forPeer(List<LinkRecord> history, String device,
-      {int? liveDelay, int? liveJitter}) {
-    final recent = history.where((r) => r.device == device).take(12).toList();
+      {int? liveDelay, int? liveJitter, NetworkKind? network}) {
+    final recent = history.where((r) => r.device == device &&
+        r.network != NetworkKind.mixed && !r.quotaLimited &&
+        (network == null || r.network == network)).take(12).toList();
     final valid = recent
         .where((r) =>
             r.connected && r.samples >= 3 && r.seconds >= 5 && r.delay != null)

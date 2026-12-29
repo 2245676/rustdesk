@@ -4,6 +4,9 @@ import '../../common.dart';
 import '../../consts.dart';
 import '../../models/platform_model.dart';
 import '../network_diagnostics.dart';
+import '../link_service.dart';
+import '../link_tools.dart';
+import '../pages/usage_page.dart';
 import '../pages/smart_connection_page.dart';
 
 Future<void> showSessionLink(BuildContext context) =>
@@ -127,6 +130,8 @@ class _LinkSheetState extends State<_LinkSheet> {
               ]),
               _line(
                   '当前路径', link.channelMs == null ? '连接中' : '$route · $stream'),
+              _line('网络环境', link.meter.network.label),
+              _line('本次接收', volume(link.meter.bytes)),
               _line('往返延迟', _ms(link.delay)),
               _line('延迟抖动（最近 20 次以内）', _ms(link.jitter)),
               _line('接收速度', ready ? data.speed ?? '—' : '—'),
@@ -146,6 +151,50 @@ class _LinkSheetState extends State<_LinkSheet> {
               _line('登录（含等待确认）', _span(link.loginMs, link.channelMs)),
               _line('登录后等待首帧', _span(link.frameMs, link.loginMs)),
               const Divider(),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('实时性能面板'),
+                subtitle: const Text('本次连接 · 拖动定位，轻点折叠或展开'),
+                value: link.meter.show,
+                onChanged: (v) => setState(() => link.meter.setPanel(v)),
+              ),
+              if (!bind.isDisableSettings()) ...[
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('智能异常恢复'),
+                  subtitle: const Text('所有设备 · 等待画面过久先刷新，已收到过视频且连续 18 秒无响应时尝试重连'),
+                  value: link.meter.recover,
+                  onChanged: _saving ? null : (value) async {
+                    setState(() => _saving = true);
+                    try {
+                      await LinkService.setRecovery(value);
+                    } catch (_) {
+                      showToast('无法保存恢复设置');
+                    } finally {
+                      if (mounted) setState(() => _saving = false);
+                    }
+                  },
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('流量统计与省流'),
+                  subtitle: Text(link.meter.saving ? '已触发省流 · 仅均衡画质生效' : '查看日月用量和提醒值'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const UsagePage())),
+                ),
+              ],
+              if (link.meter.notice.isNotEmpty) Text(link.meter.notice),
+              Wrap(children: [
+                TextButton(onPressed: link.loginMs == null ? null :
+                    () => LinkService.refresh(link), child: const Text('刷新画面')),
+                TextButton(onPressed: link.loginMs == null ? null : () {
+                  Navigator.pop(context);
+                  if (identical(model.androidSessionLink, link)) {
+                    model.reconnect(gFFI.dialogManager, gFFI.sessionId, false);
+                  }
+                }, child: const Text('重新连接')),
+              ]),
               if (!bind.isDisableSettings() && link.peer.isNotEmpty)
                 ListTile(
                   contentPadding: EdgeInsets.zero,

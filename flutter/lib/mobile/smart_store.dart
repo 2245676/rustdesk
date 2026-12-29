@@ -6,6 +6,7 @@ import '../common.dart';
 import '../consts.dart';
 import '../models/platform_model.dart';
 import 'connection_insights.dart';
+import 'link_tools.dart';
 import 'session_link.dart';
 
 class SmartStore {
@@ -48,14 +49,14 @@ class SmartStore {
     }
   }
 
-  static SessionLink start(String id) {
+  static SessionLink start(String id, NetworkKind network) {
     try {
       final device = key(id);
       var current = setting(id);
       if (current.startsWith('auto:') &&
           SmartScene.parse(current) != null &&
           !bind.isDisableSettings()) {
-        final next = Recommendation.forPeer(history, device).value;
+        final next = Recommendation.forPeer(history, device, network: network).value;
         if (current != next) {
           bind.mainSetPeerFlutterOptionSync(id: id, k: _scene, v: next);
           current = setting(id);

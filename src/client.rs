@@ -3499,9 +3499,17 @@ impl LoginConfigHandler {
     }
 
     #[cfg(target_os = "android")]
+    fn android_stream_scene(&self) -> Option<android_link::Scene> {
+        android_link::quota_scene(
+            &LocalConfig::get_option("xn-save-until"),
+            hbb_common::get_time(),
+        ).or_else(|| self.android_scene())
+    }
+
+    #[cfg(target_os = "android")]
     fn prepare_android_stream(&self, msg: &mut OptionMessage) {
         use base::message_proto::supported_decoding::PreferCodec;
-        let scene = self.android_scene();
+        let scene = self.android_stream_scene();
         if self.conn_type != ConnType::DEFAULT_CONN
             || self.image_quality != "balanced"
             || (scene.is_none() && !self.ui_flutter.get("xn-low-latency").is_some_and(|v| v == "Y"))

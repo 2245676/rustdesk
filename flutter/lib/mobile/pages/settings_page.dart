@@ -24,6 +24,7 @@ import 'home_page.dart';
 import 'mobile_keyboard_shortcuts_page.dart';
 import 'network_diagnostics_page.dart';
 import 'smart_connection_page.dart';
+import 'usage_page.dart';
 import 'scan_page.dart';
 
 class SettingsPage extends StatefulWidget implements PageShape {
@@ -791,6 +792,13 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
               leading: const Icon(Icons.insights),
               onPressed: (context) => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const SmartConnectionPage())),
+            ),
+          if (isAndroid && !disabledSettings && !_hideNetwork)
+            SettingsTile(
+              title: const Text('流量统计与省流'),
+              leading: const Icon(Icons.data_usage),
+              onPressed: (context) => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const UsagePage())),
             ),
           if (!_hideNetwork && !_hideProxy)
             SettingsTile(

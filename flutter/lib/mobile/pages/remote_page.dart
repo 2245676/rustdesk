@@ -30,6 +30,9 @@ import '../widgets/custom_shortcuts_settings.dart';
 import '../widgets/peer_floating_keys.dart';
 import '../remote_session_lifecycle.dart';
 import '../smart_store.dart';
+import '../link_service.dart';
+import '../link_tools.dart';
+import '../widgets/performance_overlay.dart';
 import '../widgets/session_link_sheet.dart';
 import '../widgets/precision_pad.dart';
 
@@ -75,8 +78,11 @@ bool handleMobileLocalKeyEvent(KeyEvent event,
 }
 
 class RemotePage extends StatefulWidget {
+  static Future<NetworkKind> networkType() => LinkService.network();
+  final NetworkKind? network;
   RemotePage(
       {Key? key,
+      this.network,
       required this.id,
       this.loginMethod = '',
       this.password,
@@ -143,8 +149,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         onExit: _exitStaleSession,
       );
       gFFI.ffiModel.androidRemoteSessionLifecycle = _sessionLifecycle;
-      gFFI.ffiModel.androidSessionLink = SmartStore.start(widget.id)
+      final network = widget.network ?? NetworkKind.unknown;
+      final link = SmartStore.start(widget.id, network)
         ..onProfile = _adaptResolution;
+      gFFI.ffiModel.androidSessionLink = link;
+      LinkService.attach(link, network);
     }
     gFFI.start(
       widget.id,
@@ -233,6 +242,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     if (identical(gFFI.ffiModel.androidRemoteSessionLifecycle, _sessionLifecycle)) {
       gFFI.ffiModel.androidRemoteSessionLifecycle = null;
       gFFI.ffiModel.androidSessionLink?.finish();
+      gFFI.ffiModel.androidSessionLink?.meter.dispose();
       gFFI.ffiModel.androidSessionLink?.precision.dispose();
       gFFI.ffiModel.androidSessionLink = null;
     }
@@ -654,7 +664,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   Widget getRawPointerAndKeyBody(Widget child) {
     final ffiModel = Provider.of<FfiModel>(context);
-    return RawPointerMouseRegion(
+    final input = RawPointerMouseRegion(
       cursor: ffiModel.keyboard ? SystemMouseCursors.none : MouseCursor.defer,
       inputModel: inputModel,
       // Disable RawKeyFocusScope before the connecting is established.
@@ -666,6 +676,10 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
               child: child)
           : child,
     );
+    final link = ffiModel.androidSessionLink;
+    if (link == null) return input;
+    // The performance panel must be outside the raw mouse listener.
+    return Stack(fit: StackFit.expand, children: [input, LinkOverlay(link: link)]);
   }
 
   Widget getBottomAppBar() {
@@ -874,8 +888,10 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           showGestureHelp: _showGestureHelp,
           visible: !(keyboardIsVisible && CustomShortcutStore.hideKeyboardTaskBar));
     });
+    final link = gFFI.ffiModel.androidSessionLink;
     return Stack(children: [
-      Positioned.fill(child: body),
+      Positioned.fill(child: link == null ? body : Listener(
+        onPointerDown: (_) => link.interaction(), child: body)),
       _floatingKeys?.withToolbar(toolbar) ?? toolbar,
       if (showCursorPaint) CursorPaint(widget.id),
       if (gFFI.ffiModel.touchMode) FloatingMouse(ffi: gFFI),

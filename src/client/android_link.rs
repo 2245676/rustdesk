@@ -215,9 +215,32 @@ impl Handover {
     }
 }
 
+pub fn recover_silent_video(first_frame: bool, elapsed_secs: u64, progressed: bool) -> bool {
+    first_frame && elapsed_secs >= 18 && !progressed
+}
+
+pub fn quota_scene(until: &str, now: i64) -> Option<Scene> {
+    let end = until.parse::<i64>().ok()?;
+    if end > now && end.saturating_sub(now) <= 32 * 86_400_000 {
+        return Scene::parse("saver");
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recovery_needs_a_lost_stream_and_saving_expires() {
+        assert!(!recover_silent_video(false, 20, false));
+        assert!(!recover_silent_video(true, 17, false));
+        assert!(!recover_silent_video(true, 18, true));
+        assert!(recover_silent_video(true, 18, false));
+        assert!(quota_scene("", 0).is_none());
+        assert!(quota_scene("100", 100).is_none());
+        assert_eq!(quota_scene("100", 99).unwrap().target.fps, 12);
+    }
 
     #[test]
     fn scenes_adapt_without_raising_a_constrained_budget() {

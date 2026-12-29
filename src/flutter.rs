@@ -721,6 +721,8 @@ impl InvokeUiSession for FlutterHandler {
             &[
                 #[cfg(target_os = "android")]
                 ("latency_fps", &status.latency_fps.map_or(NULL, |fps| fps.to_string())),
+                #[cfg(target_os = "android")]
+                ("received_bytes", &status.received_bytes.map_or(NULL, |n| n.to_string())),
                 ("speed", &status.speed.map_or(NULL, |it| it)),
                 (
                     "fps",

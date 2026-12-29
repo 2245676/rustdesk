@@ -1,12 +1,25 @@
 import 'package:flutter/foundation.dart';
 import 'adaptive_resolution.dart';
 import 'connection_insights.dart';
+import 'link_tools.dart';
 
 class SessionLink {
   SessionLink({this.peer = '', String device = '', this.setting = '', this.record})
       : trace = LinkTrace(device, SmartScene.parse(setting));
 
   final String peer;
+  final meter = LiveMeter();
+  void Function(int, Rescue)? onTick;
+  VoidCallback? onFlush;
+  void interaction() {
+    if (meter.recover && frameMs != null) meter.watch.input(_clock.elapsedMilliseconds);
+  }
+
+  void networkChanged(NetworkKind kind) {
+    if (_finished || kind == NetworkKind.unknown || meter.network == kind) return;
+    meter.network = kind;
+    trace.network = trace.network == NetworkKind.unknown ? kind : NetworkKind.mixed;
+  }
   final void Function(LinkRecord)? record;
   LinkTrace trace;
   String setting;
@@ -15,6 +28,7 @@ class SessionLink {
   void finish() {
     if (_finished) return;
     _finished = true;
+    onFlush?.call();
     record?.call(trace.finish(_clock.elapsedMilliseconds, frameMs));
   }
 
@@ -26,8 +40,23 @@ class SessionLink {
   void updateProfile(Map<String, dynamic> event, {int display = 0}) {
     trace.video(event['codec_format'], event['fps'], display);
     if (event['speed']?.toString().isEmpty != false) return;
+    if (_finished) return;
+    final received = int.tryParse(event['received_bytes'] ?? '');
+    if (received != null && received >= 0) {
+      final rescue = meter.recover && loginMs != null
+          ? meter.watch.tick(_clock.elapsedMilliseconds,
+              first: frameMs != null, video: frameMs != null && (trace.lastFps ?? 0) > 0, bytes: received)
+          : Rescue.none;
+      onTick?.call(received, rescue);
+      meter.sample(delay, trace.lastFps, received, event['speed']);
+      trace.received = meter.bytes;
+    }
     latencyFps = int.tryParse(event['latency_fps'] ?? '');
     trace.scene = latencyFps == null ? null : SmartScene.parse(setting);
+    if (meter.saving && latencyFps == 12) {
+      trace.scene = SmartScene.saver;
+      trace.quotaLimited = true;
+    }
     if (latencyFps == null && trace.quality == 'latency') trace.quality = 'balanced';
     if (latencyFps != null && trace.scene == null) trace.quality = 'latency';
     if (resolution.enabled || resolution.active) onProfile?.call();
@@ -40,7 +69,8 @@ class SessionLink {
 
   void reconnect() {
     finish();
-    trace = LinkTrace(trace.device, SmartScene.parse(setting));
+    meter.reset();
+    trace = LinkTrace(trace.device, SmartScene.parse(setting))..network = meter.network;
     _finished = false;
     latencyFps = null;
     resolution.reset();
